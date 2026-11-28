@@ -6,19 +6,23 @@
 //     runGating 内 `L_r = ceil(A_run / (rc × rt) / 5) × 5`，`Fr_act = rt × L_r × rc`
 //     ⇒ A_run 除以条数后才是单条目标面积。本模块对梯形做同一件事：
 //       A_each = A_run / n；不重复除、不把 A_run 当单条面积。
-//   · 梯形几何：上底 a、下底 2a；标准 h=2a / 扁 h=a / 高 h=4a。
+//   · 264：高梯形 上底0.8A / 下底A / 高2A / 目标面积1.8A²；
+//          扁梯形 上底1.8A / 下底2A / 高A / 目标面积1.9A²。
+//          A 只是比例基准，界面只显示取整后的实际尺寸。
+//   · 标准梯形保留历史兼容：上底 a / 下底 2a / 高 2a / 面积 3a²。
 //   · 几何/数量/面积校核是正式主结果；阻流位置/面积比按最终实际总截面积重算
 //     （P51 同一面积判定）。本模块不建立梯形流动仿真，不把矩形流校核当作等价验证。
 // ============================================================
 import { t as tr } from '../i18n/index.js';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const fmt2 = (v) => (typeof v === 'number' && Number.isFinite(v) ? parseFloat(v.toFixed(2)).toString() : '—');
 
 export const TRAPEZOID_TYPES = {
-  standard: { key: 'standard', label: '标准梯形', hFactor: 2, areaFactor: 3 },
-  flat: { key: 'flat', label: '扁梯形', hFactor: 1, areaFactor: 1.5 },
-  tall: { key: 'tall', label: '高梯形', hFactor: 4, areaFactor: 6 },
+  /* 标准梯形：保留旧几何（164 历史兼容），不强行映射成高/扁梯形。 */
+  standard: { key: 'standard', label: '标准梯形', topFactor: 1, bottomFactor: 2, hFactor: 2, areaFactor: 3 },
+  /* 264 目标几何：A 仅为比例基准。 */
+  flat: { key: 'flat', label: '扁梯形', topFactor: 1.8, bottomFactor: 2, hFactor: 1, areaFactor: 1.9 },
+  tall: { key: 'tall', label: '高梯形', topFactor: 0.8, bottomFactor: 1, hFactor: 2, areaFactor: 1.8 },
 };
 
 export const RUNNER_SECTIONS = {
@@ -45,7 +49,11 @@ export function normalizeRunnerCount(value, fallback = 1) {
 }
 
 /** 由**单条**目标面积反算梯形尺寸；area 参数是“全部横浇道目标总面积”。
- *  a 向上取整到 0.01 mm，面积校核使用同一组显示尺寸，避免“公式对、显示尺寸对不上”。 */
+ *
+ *  264 几何口径：先用目标面积求比例基准 A，再把显示尺寸取整到 0.01 mm，
+ *  用同一组显示尺寸回算面积；若因取整导致实际面积小于目标面积，逐 0.01 mm
+ *  抬高 A 直到满足。这样“公式、显示尺寸、回算面积”三者一致，且实际面积不小于目标。
+ *  `a` 保留为内部/历史兼容的比例基准，不再作为 UI 文案。 */
 export function calcTrapezoidRunner({ area, kind = 'standard', count = 1 } = {}) {
   const A = num(Number(area));
   const spec = TRAPEZOID_TYPES[kind] || TRAPEZOID_TYPES.standard;
@@ -59,11 +67,25 @@ export function calcTrapezoidRunner({ area, kind = 'standard', count = 1 } = {})
   if (!Number.isFinite(aRaw) || aRaw <= 0) {
     return { ok: false, reason: 'bad_geometry', kind: spec.key, spec, count: rawCount };
   }
-  const a = Math.ceil(aRaw * 100 - 1e-9) / 100;
-  const top = a;
-  const bottom = 2 * a;
-  const height = spec.hFactor * a;
-  const checkArea = ((top + bottom) * height) / 2;
+  const round2 = (v) => Math.round(v * 100) / 100;
+  const dimsOf = (base) => {
+    const top = round2(spec.topFactor * base);
+    const bottom = round2(spec.bottomFactor * base);
+    const height = round2(spec.hFactor * base);
+    const checkArea = top > 0 && bottom > 0 && height > 0 ? ((top + bottom) * height) / 2 : 0;
+    return { top, bottom, height, checkArea };
+  };
+  let a = Math.ceil(aRaw * 100 - 1e-9) / 100;
+  let dims = dimsOf(a);
+  /* 正常只进 0~2 次；上限是防御性保护，避免异常输入死循环。 */
+  for (let i = 0; i < 10000 && dims.checkArea < areaEachTarget - 1e-9; i++) {
+    a = round2(a + 0.01);
+    dims = dimsOf(a);
+  }
+  const { top, bottom, height, checkArea } = dims;
+  if (!(checkArea > 0) || checkArea < areaEachTarget - 1e-9) {
+    return { ok: false, reason: 'bad_geometry', kind: spec.key, spec, count: rawCount };
+  }
   const actualTotal = checkArea * rawCount;
   return {
     ok: true, kind: spec.key, spec, count: rawCount,
@@ -144,8 +166,8 @@ export function applyRunnerSection(gatingResult, { section, count } = {}) {
   };
 }
 
-export const runnerSectionNote = () => tr('梯形横浇道：目标总面积 A_run 按条数均分得到单条目标面积；尺寸按梯形面积公式反算并回算校核。阻流位置/实际面积比按最终实际总截面积重算（与现有 P51 面积判定同一规则）；本工具未建立梯形流动仿真，不能把矩形流动校核直接视为梯形的等价验证。');
+export const runnerSectionNote = () => tr('梯形横浇道：目标总面积按条数均分得到单条目标面积；尺寸按梯形面积关系反算并回算校核。阻流位置/实际面积比按最终实际总截面积重算（与现有 P51 面积判定同一规则）；本工具未建立梯形流动仿真，不能把矩形流动校核直接视为梯形的等价验证。');
 export const runnerSectionFormula = (kind) => {
   const spec = TRAPEZOID_TYPES[kind] || TRAPEZOID_TYPES.standard;
-  return `${tr(spec.label)}：A = ${spec.areaFactor}a²，h = ${spec.hFactor}a（上底 ${fmt2(1)}a，下底 2a）`;
+  return `${tr(spec.label)}：按目标单条面积反算截面尺寸，显示尺寸取整后重新回算；实际截面积不小于目标面积。`;
 };

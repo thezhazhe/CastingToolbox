@@ -30,19 +30,23 @@ export function toViewResult(v3, geom = {}) {
   const d = v3.debug || {};
   const coarse = d.coarse || {};
 
-  const hotspots = (v3.hotspots || []).map(h => ({
-    id: h.hotspotId,
-    x: h.position[0], y: h.position[1], z: h.position[2],
-    mc: h.peakModulus,                       // peakModulus → mc（mm）
-    score: h.peakModulus,                    // 显示用（V3 无 V2 半壁厚语义，取 M 值）
-    confidence: h.confidence,
-    regionVolumeCm3: +(h.regionVolume / 1000).toFixed(2),   // mm³ → cm³
-    regionAreaCm2: h.regionArea != null ? +(h.regionArea / 100).toFixed(2) : undefined,
-    normalizedModulus: h.normalizedModulus,
-    scaleStability: h.scaleStability,
-    geometrySource: h.geometrySource,
-    peaks: [{ x: h.position[0], y: h.position[1], z: h.position[2], score: h.peakModulus }],
-  }));
+  const hotspots = (v3.hotspots || []).map(h => {
+    // PHASE187：检测仍用 peakModulus；设计 Mc 用已接受峰的 C+floor。
+    const mc = Number.isFinite(h.designModulus) && h.designModulus > 0 ? h.designModulus : h.peakModulus;
+    return {
+      id: h.hotspotId,
+      x: h.position[0], y: h.position[1], z: h.position[2],
+      mc,                                       // 最终设计 Mc（C+floor）
+      score: mc,                                // 显示用
+      confidence: h.confidence,
+      regionVolumeCm3: +(h.regionVolume / 1000).toFixed(2),   // mm³ → cm³
+      regionAreaCm2: h.regionArea != null ? +(h.regionArea / 100).toFixed(2) : undefined,
+      normalizedModulus: h.normalizedModulus,
+      scaleStability: h.scaleStability,
+      geometrySource: h.geometrySource,
+      peaks: [{ x: h.position[0], y: h.position[1], z: h.position[2], score: mc }],
+    };
+  });
 
   const debug = {
     // V2 兼容字段（updateHsBadge / logHotspotDebug / diagnoseSTL 直接消费）

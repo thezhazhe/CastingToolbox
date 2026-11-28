@@ -38,7 +38,10 @@ for (const f of files) {
   const re = new RegExp(`(?<![.\\w$])${alias}\\(\\s*'((?:[^'\\\\]|\\\\.)*)'`, 'g');
   let m;
   while ((m = re.exec(src))) {
-    const key = m[1].replace(/\\'/g, "'");
+    // 源码字面量里的 \n / \t 等是转义写法；查表前必须还原成运行时字符串。
+    const key = m[1].replace(/\\([\\'"nrt])/g, (_, c) => ({
+      '\\': '\\', "'": "'", '"': '"', n: '\n', r: '\r', t: '\t',
+    }[c]));
     if (!keys.has(key)) keys.set(key, relative(ROOT, f));
   }
 }

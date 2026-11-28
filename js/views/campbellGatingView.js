@@ -1,8 +1,9 @@
 // ============================================================
-// Campbell 浇注系统速算 · 视图（65.1/65.2/65.3/70/71 布局）
-// 输入（上半）：材料 / 单件重量 / 主体壁厚 / 一模件数 / 内浇口数量(单件)
-// 结果卡内编辑（随结果就近填写，用户可改）：内浇口厚度 t、横浇道高度 h
-// → 500/1000 主方法 + 速度内部校验自动放大 → 唯一最终推荐
+// Campbell 浇注系统速算 · 视图（V2.1，259.txt）
+// 输入：材料 / 单件重量 / 主体壁厚 / 一模件数 / 单件物理内浇口数
+// 结果：设计流量（平均×1.95）→ 总内浇口目标面积 → 固定基础比例 1:1:4
+//       物理口数只分配单口面积；目标面积与实际几何面积分开展示
+// 三处重要工程提示（内浇口款式 / 直浇道 / 横浇道）平铺，不折叠。
 // ============================================================
 import { runCampbellGating, CAMPBELL_GATE_SPEED, CAMPBELL_RULE_MM2_PER_KGS, RULE_GROUP, MAX_TOTAL_GATES } from '../../calcs/campbellGating.js';
 import { MATERIALS } from '../../calcs/gating.js';
@@ -10,12 +11,45 @@ import { renderNextSteps } from './nextSteps.js';
 import { checkNum, firstErr, parseNum } from './numcheck.js';
 import { installExampleTags } from './exampleTag.js';
 
-const row = (label, value, unit, cls = '', note = '') =>
-  `<div class="rrow ${cls}"><span class="rl">${label}</span><span class="rv">${value}${unit ? `<span class="ru">${unit}</span>` : ''}${note ? `<span class="rf">${note}</span>` : ''}</span></div>`;
+const row = (label, value, unit, cls = '', note = '', hook = '', raw = null) => {
+  const data = `${hook ? ` data-cg="${hook}"` : ''}${raw != null ? ` data-v="${typeof raw === 'number' ? +raw.toFixed(6) : raw}"` : ''}`;
+  return `<div class="rrow ${cls}"${data}><span class="rl">${label}</span><span class="rv">${value}${unit ? `<span class="ru">${unit}</span>` : ''}${note ? `<span class="rf">${note}</span>` : ''}</span></div>`;
+};
 const fmt = (v, d) => (typeof v === 'number' && !isNaN(v) ? parseFloat(v.toFixed(d)).toString() : String(v));
 const KB = (id, text) => `<a class="chip kb-chip" href="#/search/${id}" style="cursor:pointer;text-decoration:none">${text} ⓘ</a>`;
 
 const DEFAULTS = { w: 10, wall: 20, cavity: 1, n: 4 };
+
+const TIPS = `
+  <div class="cg-tip" data-cg-tip="gate">
+    <h4>🍕 内浇口款式</h4>
+    <ul>
+      <li>优先做<b>垂直扇形内浇口</b>：从横浇道<b>底部</b>向上扩张。从横浇道顶部扩张会先上冲再回落，效果差。</li>
+      <li>书中实验：扇形口的拉伸试样威布尔模数约为缝隙口 4 倍；书中引用 Itamura（2002）：简单垂直口上限约 0.5 m/s，扇形口约 1.0 m/s（书中实验条件；具体材料仍按本工具限值）。代价是切割/清理成本。</li>
+      <li>本工具按等截面矩形口算面积：厚度 ≤ 壁厚/2（T 形连接避免热节），长度 = 单口目标面积 ÷ 厚度（5mm 取整）。扇形展开角/长度按布置确定，本工具不算。</li>
+    </ul>
+  </div>
+  <div class="cg-tip" data-cg-tip="sprue">
+    <h4>🔻 直浇道形状与浇口窝</h4>
+    <ul>
+      <li><b>形状</b>：单一、光滑、接近垂直、上大下小的锥形，匹配下落流股（双曲线关系，不是抛物线）。平行或倒锥会卷气。</li>
+      <li><b>入口</b>：直锥形入口面积 +20%（约直径 +10%）；高件用双曲线锥形，入口不再 +20%。</li>
+      <li><b>自动线</b>：只能倒锥时，入口尺寸要正确、锥度尽量小、底部紧跟过滤器；底部会有湍流。</li>
+      <li><b>浇口窝</b>：不设传统直浇道窝，尤其小件。传统研究的 2×/2× 窝会给金属液翻滚、卷气机会；直浇道与横浇道平滑过渡，不突然变截面。</li>
+      <li>本工具只给出口目标/实际面积和直径；高度、锥度、入口按实际布置确定。</li>
+    </ul>
+  </div>
+  <div class="cg-tip" data-cg-tip="runner">
+    <h4>➡️ 横浇道连接与位置</h4>
+    <ul>
+      <li><b>连接</b>：直浇道→横浇道避免突变/尖角；内弯圆角取 1~2 倍通道厚度；横浇道尽量小，先充满再进内浇口。</li>
+      <li><b>位置</b>：横浇道放下箱；上箱会让金属液爬升，违反无跌落，任何铸件不推荐。</li>
+      <li><b>弯角补偿</b>：原著约 20% 补偿（×1.2）是可选方法；本工具默认关闭，基础仍 1:1。</li>
+      <li><b>多口</b>：横浇道沿程逐渐减小截面（锥形）以均衡；本工具不算多口分配。</li>
+      <li>本工具给目标/实际长×高；具体走向、位置、圆角按铸件和模板布置。</li>
+    </ul>
+  </div>
+`;
 
 export function renderCampbell(container, calc) {
   container.innerHTML = `
@@ -43,12 +77,12 @@ export function renderCampbell(container, calc) {
             <div class="field-hint" id="cg_speedNote" style="margin-top:2px"></div>
           </div>
           <div class="field-grid2" style="margin-bottom:12px">
-            <div class="field"><label class="field-label">⚖️ 单件铸件重量</label><div class="f-row"><input class="field-input" type="number" id="cg_w" value="${DEFAULTS.w}" step="0.1" min="0"><span class="f-unit">kg</span></div><div class="field-hint" style="margin-top:2px">不含浇冒口，含加工余量</div></div>
-            <div class="field"><label class="field-label">📐 主体（代表性）壁厚 <span class="field-hint" style="display:inline">（≈ 平均壁厚）</span></label><div class="f-row"><input class="field-input" type="number" id="cg_wall" value="${DEFAULTS.wall}" step="0.5" min="0"><span class="f-unit">mm</span></div><div class="field-hint" style="margin-top:2px">按平均壁厚取，进入浇注时间模型分档</div></div>
+            <div class="field"><label class="field-label">⚖️ 单件铸件重量</label><div class="f-row"><input class="field-input" type="number" id="cg_w" value="${DEFAULTS.w}" step="0.1" min="0"><span class="f-unit">kg</span></div><div class="field-hint" style="margin-top:2px">不含浇冒系统，含加工余量</div></div>
+            <div class="field"><label class="field-label">📐 主体（代表性）壁厚 <span class="field-hint" style="display:inline">（≈ 平均壁厚）</span></label><div class="f-row"><input class="field-input" type="number" id="cg_wall" value="${DEFAULTS.wall}" step="0.5" min="0"><span class="f-unit">mm</span></div><div class="field-hint" style="margin-top:2px">按平均壁厚取；用于浇注时间</div></div>
           </div>
           <div class="field-grid2">
-            <div class="field"><label class="field-label">🔢 一模件数</label><div class="f-row"><input class="field-input" type="number" id="cg_cav" value="${DEFAULTS.cavity}" step="1" min="1" max="64" style="width:120px"><span class="f-unit">件/模</span></div><div class="field-hint" style="margin-top:2px">一模同时浇几个铸件（浇注重量按 单件 × 件数）</div></div>
-            <div class="field"><label class="field-label">🔢 内浇口数量 <span class="field-hint" style="display:inline">（单件）</span></label><div class="f-row"><input class="field-input" type="number" id="cg_n" value="${DEFAULTS.n}" step="1" min="1" max="64" style="width:120px"><span class="f-unit">个/件</span></div><div class="field-hint" style="margin-top:2px">每个铸件的内浇口数；按 总口数（件数×口数）组织 1:1:n</div></div>
+            <div class="field"><label class="field-label">🔢 一模件数</label><div class="f-row"><input class="field-input" type="number" id="cg_cav" value="${DEFAULTS.cavity}" step="1" min="1" max="64" style="width:120px"><span class="f-unit">件/模</span></div><div class="field-hint" style="margin-top:2px">一模浇几件；浇注重量 = 单件 × 件数</div></div>
+            <div class="field"><label class="field-label">🔢 物理内浇口数 <span class="field-hint" style="display:inline">（单件）</span></label><div class="f-row"><input class="field-input" type="number" id="cg_n" value="${DEFAULTS.n}" step="1" min="1" max="64" style="width:120px"><span class="f-unit">个/件</span></div><div class="field-hint" style="margin-top:2px">只分配单口面积；不改变 1:1:4</div></div>
           </div>
         </div>
 
@@ -57,32 +91,50 @@ export function renderCampbell(container, calc) {
           <div class="section-card-title"><span class="step-badge">2</span>📊 计算结果</div>
           <div class="results" id="cg_head"></div>
 
-          <div class="group-title" style="margin-top:14px">内浇口尺寸</div>
-          <div class="field" style="margin-bottom:8px">
-            <label class="field-label">📐 内浇口厚度 t <span class="field-hint" style="display:inline">（可改）</span></label>
+          <div class="group-title" style="margin-top:14px">内浇口</div>
+          <div class="results" id="cg_gateInfo"></div>
+          <div class="field" style="margin:8px 0">
+            <label class="field-label">📐 内浇口厚度 <span class="field-hint" style="display:inline">（可改）</span></label>
             <div class="f-row"><input class="field-input" type="number" id="cg_t" step="1" min="1" style="width:110px"><span class="f-unit">mm</span><span class="f-unit" style="width:auto" id="cg_tMeta"></span></div>
           </div>
-          <div class="results" id="cg_gate"></div>
+          <div class="results" id="cg_gateActual"></div>
 
-          <div class="group-title" id="cg_sysTitle" style="margin-top:14px"></div>
+          <div class="group-title" style="margin-top:14px">浇注系统</div>
+          <div class="results" id="cg_ratioInfo"></div>
           <div class="results" id="cg_sprue"></div>
           <div class="field" style="margin:10px 0 8px">
             <label class="field-label">📐 横浇道高度 h <span class="field-hint" style="display:inline">（可改）</span></label>
             <div class="f-row"><input class="field-input" type="number" id="cg_rh" step="1" min="1" style="width:110px"><span class="f-unit">mm</span><span class="f-unit" style="width:auto" id="cg_rhMeta"></span></div>
           </div>
           <div class="results" id="cg_runner"></div>
+          <div class="results" id="cg_ratioActual"></div>
+
+          <div class="group-title" style="margin-top:14px">工程结论与提示</div>
+          <div class="results" id="cg_conclusion"></div>
+          ${TIPS}
+          <div class="field-hint" style="margin-top:10px;padding:8px 10px;border-left:3px solid #94a3b8;line-height:1.75">
+            <b>独立减速不可省</b>：1:1:4 不减速；过滤器（首选，降速约 1/4~1/5）、涌流/旁通冒口、扇形内浇口等是独立减速件；本工具不计算。高速、薄壁或夹杂敏感工艺需进一步评估。${KB('campbell_deceleration_independent', '减速方法')}
+          </div>
+          <details style="margin-top:12px">
+            <summary style="cursor:pointer;font-size:.82rem;color:#475569;padding:4px 0;user-select:none">⌄ 计算过程（工程师可查）</summary>
+            <div class="results" id="cg_process" style="margin-top:4px"></div>
+            <div class="field-hint" style="padding:6px 4px">注：500/1000 为经验规则；设计速度用于校验；平均速度仅参考。</div>
+          </details>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <span class="kb-chip-label">继续了解：</span>${KB('campbell_speed_critical', '速度思想')} ${KB('campbell_continuous_throttle', '摩擦/持续节流')} ${KB('campbell_gating_flow_area', '流量与进浇面积')} ${KB('campbell_runner_sprue', '横浇道补偿说明')}
+          </div>
+          <div class="field-hint" style="padding:8px 4px 0;font-size:.72rem;color:#94a3b8">证据等级：ENGINEERING REFERENCE；不要与常规浇注系统或垂直造型线结果混拼。</div>
         </div>
 
         <div class="card section-card">
           <div class="section-card-title"><span class="step-badge">3</span>📖 说明与依据</div>
           <div class="field-hint" style="line-height:1.8">
-            · <b>定位</b>：浇注系统速算（流量—进浇面积思想），不是完整浇注系统设计器，也不替代现有浇注系统计算器。<br>
-            · <b>主方法</b>：<b>500/1000 经验规则</b>——轻合金 1000 / 重合金 500 mm² 内浇口面积 每 (kg/s)：总内浇口面积 = 质量流率 × 规则值。速度校验在程序内部完成（超目标自动放大），你只看到最终一个推荐结果。${KB('campbell_quick_rule_500_1000', '规则说明 ⓘ')}<br>
-            · <b>速度依据</b>：灰铁 1.0 / 球铁 0.5 = 用户确认的工程设定；铝 0.5 = Campbell 明确；钢 0.5 = Campbell 算例目标；铜及铜合金 0.5 = 工程参考值（文献口径）。全部 ENGINEERING_REFERENCE。${KB('campbell_speed_critical', '速度思想 ⓘ')}<br>
-            · <b>1:1:n</b>：直浇道底部 : 横浇道 : 总内浇口面积 = 1 : 1 : n（n = 总内浇口数 = 一模件数 × 单件口数）——基准为 V1 简化：Runner ≈ Sprue 出口；<b>Runner 实际参考面积取 Sprue 的 ×1.2 略大</b>（弯角摩擦裕度，仍循"尽可能小"）。${KB('campbell_ratio_1_1_n', '比例原意 ⓘ')}<br>
-            · <b>直浇道高度</b>：速算给 Sprue 出口有效面积与对应直径；具体高度与实际液面/浇包位置/模具布置有关（v=√(2gh)）。<br>
-            · <b>未覆盖</b>：过滤器/涌流冒口/扇形内浇口等独立减速机构不参与计算（见"工艺提示"）。<br>
-            · 证据：全部数值/规则为 ENGINEERING REFERENCE（工程方法/经验），非标准条文。
+            · <b>定位</b>：快速估算，不是完整设计器。<br>
+            · <b>计算</b>：设计流量 = 平均流量 × 1.95；总内浇口面积 = 设计流量 × 500/1000 规则；5mm 取整。${KB('campbell_quick_rule_500_1000', '规则说明')}<br>
+            · <b>速度</b>：设计速度用于校验；平均速度仅参考。限值：灰铁 1.0 项目上限（原著 0.4 参考）；球铁 0.5 项目/工程参考；钢 0.5 Campbell 算例；铝 0.5 Campbell 明确；铜 0.5 工程参考。${KB('campbell_speed_critical', '速度说明')}<br>
+            · <b>比例</b>：基础 1:1:4；物理口数只分配单口；横浇道基础 = 直浇道；20% 弯角补偿默认关闭。实际几何比例按 5mm 取整另列。${KB('campbell_ratio_is_result', '原著比例原则')}<br>
+            · <b>边界</b>：不含压头/锥度/浇口杯/过滤器/多口分配；直浇道高度按布置；结果需试浇或常规计算复核。<br>
+            · 证据：ENGINEERING REFERENCE；不要与常规浇注系统或垂直造型线结果混拼。
           </div>
         </div>
       </div>
@@ -96,14 +148,24 @@ export function renderCampbell(container, calc) {
   q('#cg_t').addEventListener('input', () => { tTouched = true; });
   q('#cg_rh').addEventListener('input', () => { rhTouched = true; });
   const tMin = (wall) => Math.max(1, Math.floor(wall / 2));
+  const OUT_IDS = ['#cg_head', '#cg_gateInfo', '#cg_gateActual', '#cg_ratioInfo', '#cg_sprue', '#cg_runner', '#cg_ratioActual', '#cg_conclusion', '#cg_process'];
+  const clearOutputs = () => OUT_IDS.forEach(id => { const el = q(id); if (el) el.innerHTML = ''; });
+
+  const shortLimit = (mat, sp) => {
+    if (mat === '灰铁(HT)') return '项目上限 1.0 m/s；原著临界约 0.4（参考）';
+    if (mat === '球铁(QT)') return '项目/工程参考 0.5 m/s';
+    return `${sp.provLabel} ${sp.v.toFixed(1)} m/s`;
+  };
 
   const syncMeta = () => {
     const mat = q('#cg_mat').value;
     const rule = CAMPBELL_RULE_MM2_PER_KGS[mat] ?? 500;
     const sp = CAMPBELL_GATE_SPEED[mat] || CAMPBELL_GATE_SPEED['灰铁(HT)'];
     q('#cg_rule').textContent = `${RULE_GROUP[mat] || '重合金'} · ${rule} mm²/(kg/s) · 目标 ${sp.v.toFixed(1)} m/s`;
-    q('#cg_speedNote').textContent = `速度依据：${sp.provLabel}。${sp.provNote}`;
+    q('#cg_speedNote').textContent = `速度限值：${shortLimit(mat, sp)}`;
   };
+
+  const limitText = (r) => shortLimit(r.mat, { v: r.v, provLabel: r.provLabel });
 
   const update = () => {
     syncMeta();
@@ -118,14 +180,14 @@ export function renderCampbell(container, calc) {
       checkNum(q('#cg_w').value, { label: '单件铸件重量', gt: 0, required: true }),
       checkNum(wallRaw, { label: '主体（代表性）壁厚', gt: 0, required: true }),
       checkNum(q('#cg_cav').value, { label: '一模件数', gt: 0, max: 64, int: true, required: true }),
-      checkNum(q('#cg_n').value, { label: '内浇口数量', gt: 0, max: 64, int: true, required: true }),
+      checkNum(q('#cg_n').value, { label: '物理内浇口数', gt: 0, max: 64, int: true, required: true }),
       checkNum(q('#cg_t').value, { label: '内浇口厚度', gt: 0, max: 200, int: true, required: true }),
       ...(rhRaw !== '' ? [checkNum(rhRaw, { label: '横浇道高度', gt: 0, int: true })] : []),
     ]);
-    const head = q('#cg_head'), gate = q('#cg_gate'), sprueOut = q('#cg_sprue'), runnerOut = q('#cg_runner'), sysT = q('#cg_sysTitle');
+    const head = q('#cg_head');
     if (err) {
+      clearOutputs();
       head.innerHTML = `<div class="empty" style="padding:16px"><span class="empty-sub">⚠️ ${err}</span></div>`;
-      gate.innerHTML = ''; sprueOut.innerHTML = ''; runnerOut.innerHTML = ''; sysT.innerHTML = '';
       q('#cg_tMeta').textContent = wallNum > 0 ? `默认 ⌊壁厚/2⌋ = ${tMin(wallNum)}mm` : '';
       q('#cg_rhMeta').textContent = '';
       return;
@@ -133,8 +195,8 @@ export function renderCampbell(container, calc) {
     const cav = parseInt(q('#cg_cav').value, 10);
     const nPer = parseInt(q('#cg_n').value, 10);
     if (cav * nPer > MAX_TOTAL_GATES) {
-      head.innerHTML = `<div class="empty" style="padding:16px"><span class="empty-sub">⚠️ 总内浇口数量过大（一模件数 × 单件口数 = ${cav}×${nPer} > ${MAX_TOTAL_GATES}），请减少件数或口数</span></div>`;
-      gate.innerHTML = ''; sprueOut.innerHTML = ''; runnerOut.innerHTML = ''; sysT.innerHTML = '';
+      clearOutputs();
+      head.innerHTML = `<div class="empty" style="padding:16px"><span class="empty-sub">⚠️ 物理内浇口总数过大（一模件数 × 单件口数 = ${cav}×${nPer} > ${MAX_TOTAL_GATES}），请减少件数或口数</span></div>`;
       return;
     }
     const r = runCampbellGating({
@@ -143,68 +205,81 @@ export function renderCampbell(container, calc) {
       wallMm: wallNum,
       cavity: cav,
       gateCount: nPer,
-      slotT: parseInt(q('#cg_t').value, 10),
+      gateThickness: parseInt(q('#cg_t').value, 10),
       runnerH: rhRaw !== '' ? parseNum(rhRaw) : undefined,
     });
-    if (!r) { head.innerHTML = '<div class="empty" style="padding:16px"><span class="empty-sub">⚠️ 参数无法计算，请检查输入</span></div>'; gate.innerHTML = sprueOut.innerHTML = runnerOut.innerHTML = ''; sysT.innerHTML = ''; return; }
+    if (!r) {
+      clearOutputs();
+      head.innerHTML = '<div class="empty" style="padding:16px"><span class="empty-sub">⚠️ 参数无法计算，请检查输入</span></div>';
+      return;
+    }
     q('#cg_tMeta').textContent = `默认 ⌊壁厚/2⌋=${r.slot ? r.slot.minT : tMin(wallNum)}mm${tTouched ? '（已用你修改的厚度）' : '（随壁厚自动，可改）'}`;
     if (!rhTouched || rhRaw === '') q('#cg_rh').value = r.runnerAutoH;
     q('#cg_rhMeta').textContent = rhTouched && rhRaw !== ''
       ? `已用你修改的高度 ${r.runner.h}mm（长度已联动）`
       : `自动参考 ${r.runnerAutoH}mm（可改，长度自动更新）`;
 
-    const velRow = r.adjusted
-      ? row('✅ 速度自动校验', '已放大至满足目标速度', '', 'ok', `经验法初始 ${fmt(r.A0_mm2, 0)} mm² 超速 → 自动调整至 ${fmt(r.A_mm2, 0)} mm²`)
-      : row('✅ 速度校验通过', `v=${fmt(r.vActual, 2)} m/s ≤ ${r.v.toFixed(1)} m/s`, '', 'ok', '经验规则结果经内部速度校验合格');
-
+    const speedOk = r.velocityOk && r.vDesign <= r.v + 1e-9;
     head.innerHTML = `
       ${ex.exampleNote()}
-      <div class="group-title">推荐结果 ${KB('campbell_ratio_is_result', '比例是结果 ⓘ')}</div>
-      ${row('⏱️ 浇注时间 t', fmt(r.t, 2), 's', '', `一模总重 ${fmt(r.Wtotal, 1)}kg（单件 ${fmt(r.Wtotal / r.cavity, 1)} × ${r.cavity} 件）`)}
-      ${row('⚖️ 平均质量流率 ṁ', fmt(r.mdot, 2), 'kg/s', '', '= 一模总重 ÷ 浇注时间')}
-      ${row('🧮 总内浇口面积', fmt(r.A_mm2, 0), 'mm²', 'ok', `= ṁ × ${r.ruleMM2} mm²/(kg/s)（${r.ruleGroup}经验规则）${r.adjusted ? `（初始 ${fmt(r.A0_mm2, 0)} 经速度校验放大）` : ''}`)}
-      ${row('🔢 总内浇口数 n', `${r.nTotal} 口（${r.cavity} 件 × ${r.gateCount} 口/件）`, '', '', '1:1:n 的 n')}
-      ${row('📐 单个内浇口面积 Ai', fmt(r.Ai, 0), 'mm²/口', '', `= 总面积 ÷ ${r.nTotal}（内浇口长度由 Ai 与厚度生成）`)}
-      ${velRow}
-      <div class="field-hint" style="padding:4px 4px 0">${r.provNote}</div>
-      <details style="margin-top:8px">
-        <summary style="cursor:pointer;font-size:.82rem;color:#475569;padding:4px 0;user-select:none">⌄ 计算过程（工程师可查）</summary>
-        <div class="results" style="margin-top:4px">
-          ${r.process.map(p => p.pass === undefined
-            ? row(`Step · ${p.step}`, typeof p.value === 'number' ? fmt(p.value, p.unit === 'kg/s' || p.unit === 's' || p.unit === 'kg' ? 3 : 0) : p.value, p.unit || '', '', '')
-            : row(`Step · ${p.step}`, p.pass ? '通过 ✓' : '超目标 → 自动放大', '', p.pass ? 'ok' : 'warn')).join('')}
-        </div>
-        <div class="field-hint" style="padding:6px 4px">注：500/1000 经验法为主方法（primary sizing）；速度法为内部工程校验（engineering validation），不是第二套用户可选设计。</div>
-      </details>
-      <details style="margin-top:6px">
-        <summary style="cursor:pointer;font-size:.82rem;color:#475569;padding:4px 0;user-select:none">⌄ 工艺提示 · 自然摩擦 ≠ 独立减速</summary>
-        <div class="field-hint" style="padding:6px 4px">浇注系统不仅要保证充型，还要控制金属液速度：<b>基础 1:1:n 不能替代减速设计</b>——过滤器（首选，降速至约 1/4~1/5）、涌流/旁通冒口、垂直扇形内浇口等属独立减速方案，本速算暂不计算。对高速、薄壁或对夹杂/卷气敏感的工艺，应进一步考虑。${KB('campbell_deceleration_independent', '过滤器减速思想 ⓘ')}</div>
-      </details>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-        <span class="kb-chip-label">继续了解：</span>${KB('campbell_speed_critical', '0.5/1.0 速度思想')} ${KB('campbell_continuous_throttle', '摩擦/持续节流')} ${KB('campbell_gating_flow_area', '流量与进浇面积')}
-      </div>
-      <div class="field-hint" style="padding:8px 4px 0;font-size:.72rem;color:#94a3b8">证据等级：ENGINEERING REFERENCE。与现有浇注系统计算器是两种独立方法，结果不可跨方法拼合。</div>
+      <div class="group-title">推荐结果 ${KB('campbell_ratio_1_1_n', '为什么固定 1:1:4')}</div>
+      ${row('⏱️ 浇注时间', fmt(r.pourTime, 2), 's', '', `一模总重 ${fmt(r.Wtotal, 1)}kg`, 'pourtime', r.pourTime)}
+      ${row('⚖️ 平均质量流率 ṁ_avg', fmt(r.mdot, 2), 'kg/s', '', '= 一模总重 ÷ 浇注时间', 'mdot-avg', r.mdot)}
+      ${row('🎯 设计质量流率 ṁ_design', fmt(r.mdotDesign, 2), 'kg/s', 'ok', '= 平均流量 × 1.95', 'mdot-design', r.mdotDesign)}
+      ${row('🧮 总内浇口目标面积', fmt(r.A0_mm2, 0), 'mm²', 'ok', `= 设计流量 × ${r.ruleMM2}（${r.ruleGroup}规则）`, 'area-target', r.A0_mm2)}
+      ${row('🧮 最终采用面积', fmt(r.A_mm2, 0), 'mm²', 'ok', r.adjusted ? '设计速度超限，已放大' : '未触发放大', 'area-final', r.A_mm2)}
+      ${row(speedOk ? '✅ 设计速度' : '⚠️ 设计速度', `${fmt(r.vDesign, 2)} m/s ≤ ${r.v.toFixed(1)} m/s`, '', speedOk ? 'ok' : 'warn', '按设计流量计算；限值见下', 'vdesign', r.vDesign)}
+      ${row('📊 平均速度（参考）', `${fmt(r.vAvg, 2)} m/s`, '', '', '设计速度 ÷ 1.95，仅参考', 'vavg', r.vAvg)}
+      <div class="field-hint" style="padding:4px 4px 0">限值：${limitText(r)}。</div>
     `;
 
-    gate.innerHTML = r.slot ? `
-      ${row('📏 内浇口长度 L', r.slot.l, 'mm', 'ok', `= ⌈单口面积 Ai ${fmt(r.Ai, 0)} ÷ 厚度 ${r.slot.t}⌉（5mm 网格）`)}
-      ${row('📐 内浇口宽度（厚度）W', r.slot.t, 'mm', '', '= 你填的厚度（默认 ⌊壁厚/2⌋）')}
-      ${row('📐 实际截面积', fmt(r.slot.area, 0), 'mm²', '', `长 × 宽 = ${r.slot.l} × ${r.slot.t} ≥ 单口 ${fmt(r.Ai, 0)}mm²`)}
+    q('#cg_gateInfo').innerHTML = `
+      ${row('🔢 物理内浇口数量', `${r.nTotal} 个（${r.cavity} 件 × ${r.gateCount} 口/件）`, '', '', '只分配单口面积；不改变 1:1:4', 'n-gate', r.nTotal)}
+      ${row('📐 单口目标面积', fmt(r.A_gate_single_target, 0), 'mm²/口', '', `= 总内浇口面积 ÷ ${r.nTotal}`, 'gate-target', r.A_gate_single_target)}
+    `;
+
+    q('#cg_gateActual').innerHTML = r.slot ? `
+      ${row('📏 内浇口长度 L', r.slot.l, 'mm', 'ok', '= 单口目标面积 ÷ 厚度（5mm 取整）', 'gate-length', r.slot.l)}
+      ${row('📐 内浇口厚度 W', r.slot.thickness, 'mm', '', '可改；默认 ⌊壁厚/2⌋', 'gate-thickness', r.slot.thickness)}
+      ${row('📐 实际单口面积', fmt(r.slot.area, 0), 'mm²', '', `长 × 厚 ≥ 目标 ${fmt(r.A_gate_single_target, 0)}`, 'gate-actual', r.slot.area)}
+      ${row('Σ 实际内浇口总面积', fmt(r.gateActualTotal, 0), 'mm²', '', '口数 × 单口实际面积', 'gate-total-actual', r.gateActualTotal)}
       ${r.slot.overThin
-        ? `<div class="field-hint" style="padding:4px 4px 0;color:var(--danger,#DC2626)">⚠️ 内浇口厚度 ${r.slot.t}mm 已超过壁厚一半（${(r.wall / 2).toFixed(1)}mm）——可能形成"内浇口下热节"；如非必要请改回 ≤ ${r.slot.minT}mm（长度会自动重算）。</div>`
-        : `<div class="field-hint" style="padding:4px 4px 0">规则：厚度 ≤ 壁厚/2 可消除 T 形热节；想改厚/改薄在输入框直接改，长度实时更新。</div>`}
-      <details class="sc-fold"><summary>ⓘ 内浇口款式（Campbell）</summary><div class="field-hint">🍕 <b>内浇口款式（Campbell）</b>：宜做成<b>垂直扇形</b>——从横浇道底部向上扩张、开口呈扇形展开，本身是有效的减速器（可靠性约提高 4 倍）；本速算按等截面矩形口给出面积，扇形属于布置款式，面积需求不变。</div></details>
-    ` : '';
+        ? `<div class="field-hint" style="padding:4px 4px 0;color:var(--danger,#DC2626)">⚠️ 厚度 ${r.slot.thickness}mm 超过壁厚一半（${(r.wall / 2).toFixed(1)}mm），可能形成内浇口下热节；建议改回 ≤ ${r.slot.minT}mm。</div>`
+        : `<div class="field-hint" style="padding:4px 4px 0">厚度 ≤ 壁厚/2 可避免 T 形热节；改厚度，长度自动更新。</div>`}
+    ` : '<div class="field-hint" style="padding:4px 4px 0">内浇口厚度无效，无法给出实际尺寸；总面积仍保留。</div>';
 
-    sysT.innerHTML = `浇注系统 1 : 1 : ${r.nTotal} ${KB('campbell_ratio_1_1_n', '为什么 ⓘ')}`;
-    sprueOut.innerHTML = row('⏬ 直浇道底部（Sprue 出口）', `面积 ${fmt(r.sprue.area, 0)} mm² · ⌀${r.sprue.d}`, 'mm', 'ok',
-      `参考 ${fmt(r.Ai, 0)} mm²（=单口面积）→ 圆取 ⌀${r.sprue.d}（实际 ${fmt(r.sprue.area, 0)} ≥ 参考）；直浇道一般圆形，高度取决于实际液面与布置（v=√(2gh)）——此处不是排气面积`) +
-      `<details class="sc-fold"><summary>ⓘ 直浇道形状与浇口窝（Campbell）</summary><div class="field-hint">🔻 <b>直浇道形状（Campbell）</b>：宜做成<b>上大下小的锥形</b>，锥度匹配金属液下落流股的自然收缩（平行/倒锥直浇道会卷气）；自动造型线只能做倒锥起模时，补救=入口尺寸正确 + 锥度尽量小 + <b>底部紧跟过滤器</b>。<br>🏺 <b>浇口窝（直浇道底部）</b>：注意——Campbell 明确<b>不推荐</b>传统教科书式的"直浇道窝/扩张窝"（先膨胀再加速是卷气源）；底部要做的是与横浇道<b>平滑过渡、不突然变截面</b>。</div></details>`;
-    runnerOut.innerHTML = `
-      ${row('➡️ 横浇道（Runner）', `面积 ${fmt(r.runner.area, 0)} mm² · ${r.runner.l} × ${r.runner.h}（长 × 高）`, 'mm', 'ok',
-        `${r.runnerCustom ? '高度用你输入的值' : '高度为自动值（可在上方输入框修改）'}；参考 = Sprue ×1.2 ≈ ${fmt(r.runnerRefArea, 0)} mm²（弯角摩擦裕度，略大于直浇道；仍循"满足流量下尽可能小"）；弯道内侧建议大圆角（1~2 倍通道厚度）${KB('campbell_runner_sprue', '为什么 1:1 ⓘ')}`)}
-      <details class="sc-fold"><summary>ⓘ 横浇道连接与位置（Campbell）</summary><div class="field-hint">🔧 <b>工程提示</b>：直浇道与横浇道连接处避免突然变截面与尖锐转角（弯角摩擦降速约 20%，三个直角弯≈半速；内弯做大圆角）；横浇道宜保持在下箱、金属液先充满横浇道再进内浇口（<b>放上箱不推荐</b>——金属液要"爬"进型腔，违反无跌落原则，传统铸铁这么做是错的）。</div></details>
+    q('#cg_ratioInfo').innerHTML = `
+      ${row('🧩 基础面积比例', '1 : 1 : 4', '', 'ok', '直浇道 : 横浇道 : 全部内浇口（目标）', 'ratio-target', '1:1:4')}
+      ${row('⏬ 直浇道目标面积', fmt(r.A_sprue_target, 0), 'mm²', '', '= 总内浇口面积 ÷ 4', 'sprue-target', r.A_sprue_target)}
+      ${row('➡️ 横浇道基础目标面积', fmt(r.A_runner_base_target, 0), 'mm²', '', '= 直浇道目标；弯角补偿默认关闭', 'runner-target', r.A_runner_base_target)}
     `;
+
+    q('#cg_sprue').innerHTML = row('⏬ 直浇道（Sprue 出口）',
+      `目标 ${fmt(r.A_sprue_target, 0)} mm² · 实际 ${fmt(r.sprue.area, 0)} mm² · ⌀${r.sprue.d} mm`, '', 'ok',
+      '目标 A/4；实际 5mm 取整 ≥ 目标；高度/锥度按布置', 'sprue-actual', r.sprue.area);
+
+    q('#cg_runner').innerHTML = `
+      ${row('➡️ 横浇道（Runner）',
+        `基础目标 ${fmt(r.A_runner_base_target, 0)} mm² · 实际 ${fmt(r.runner.area, 0)} mm² · ${r.runner.l} × ${r.runner.h} mm（长 × 高）`, '', 'ok',
+        `${r.runnerCustom ? '高度：你输入的值' : '高度：自动值（可改）'}；实际按 max(A/4, 直浇道实际) 取整，保证横浇道不小于直浇道`, 'runner-actual', r.runner.area)}
+      ${r.runner.lengthBelowHeight
+        ? `<div class="field-hint" data-cg-runner-shape style="padding:4px 4px 0">当前横浇道截面为 ${r.runner.l} × ${r.runner.h} mm（长 × 高），长边小于高度；如无布置限制，建议减小自定义高度或改回自动值（${r.runnerAutoH}mm）。</div>`
+        : ''}
+    `;
+
+    q('#cg_ratioActual').innerHTML = `
+      ${row('📐 实际取整比例', r.ratioActual || '—', '', '', '实际几何面积；5mm 取整，非目标 1:1:4', 'ratio-actual')}
+      <div class="field-hint" style="padding:4px 4px 0">目标 1:1:4；实际面积均 ≥ 目标；偏差来自 5mm 取整。</div>
+    `;
+
+    q('#cg_conclusion').innerHTML = `
+      <div class="field-hint" style="padding:2px 4px;line-height:1.8">
+        <b>结论</b>：设计速度 ${fmt(r.vDesign, 2)} m/s ${speedOk ? '≤' : '超过'} 限值 ${r.v.toFixed(1)} m/s${r.adjusted ? '（已放大）' : ''}；基础 1:1:4；${r.nTotal} 口，单口 ${fmt(r.A_gate_single_target, 0)} mm²；实际比例 ${r.ratioActual || '—'}。见下方三处提示。
+      </div>`;
+
+    q('#cg_process').innerHTML = r.process.map(p => p.pass === undefined
+      ? row(`Step · ${p.step}`, typeof p.value === 'number' ? fmt(p.value, p.unit === 'kg/s' || p.unit === 's' || p.unit === 'kg' ? 3 : 0) : p.value, p.unit || '', '', '')
+      : row(`Step · ${p.step}`, p.pass ? '通过 ✓' : '超目标 → 自动放大', '', p.pass ? 'ok' : 'warn')).join('');
   };
   let timer;
   const debounced = () => { clearTimeout(timer); timer = setTimeout(update, 160); };

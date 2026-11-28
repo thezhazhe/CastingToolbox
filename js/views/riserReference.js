@@ -177,7 +177,7 @@ export function calcFeedingReference({ wallThickness } = {}) {
   return { ok: true, s, plate: 2 * s, bar: 1.2 * s };
 }
 
-export const referenceNote = () => tr('以上为经验参数，仅供工艺设计参考。实际尺寸与补缩效果仍需通过铸造模拟和生产实践验证，并结合实际结果持续优化。');
+export const referenceNote = () => tr('经验参考，需结合材料、连接和工艺复核。');
 export const riserTopNote = () => tr('冒口顶部应保持开放并可靠通气，避免封顶。可设置压力锥（又称威廉锥），形成顶部热节；锥体高度参考取冒口总高的 1/4 及以上。具体结构应结合冒口形式与工艺条件确定，并通过铸造模拟或生产实践验证。');
 
 function neckResultHtml(res) {
@@ -188,34 +188,31 @@ function neckResultHtml(res) {
     return `<div class="dc-ref-main dc-ref-bad">${tr('输入不适用：无法按当前条件计算')}</div>`;
   }
   const unit = res.shape === 'circle' ? '⌀' : '';
-  const label = res.shape === 'circle' ? tr('圆形直径') : res.shape === 'square' ? tr('正方形边长') : tr('b');
-  const theoryTxt = res.shape === 'rect'
-    ? `${tr('a')} ${fmt2(res.sideA)} mm · ${tr('b 参考范围')} ${fmt2(res.theoreticalMin)} ~ ${fmt2(res.theoreticalMax)} mm`
-    : `${label} ${tr('参考范围')} ${unit}${fmt2(res.theoreticalMin)} ~ ${fmt2(res.theoreticalMax)} mm`;
   const recTxt = res.shape === 'rect'
     ? `${tr('建议取整 b')} ${res.recommendedMin} ~ ${res.recommendedMax} mm`
     : `${tr('建议取整范围')} ${unit}${res.recommendedMin} ~ ${res.recommendedMax} mm`;
-  const rangeState = res.verified
-    ? tr('上下限均在参考范围内')
-    : res.exceedsUpper ? tr('上限取整后超出 M_N,max') : tr('下限取整后低于 M_N,min');
-  const warnTxt = res.exceedsUpper
-    ? `<div class="dc-ref-current" style="color:#b45309">${tr('上限建议尺寸向上取整后 M_N = {a} mm > M_N,max = {b} mm；该尺寸不在参考范围内，需按上限复核。', [fmt2(res.actualMax), fmt2(res.MnMax)])}</div>`
-    : (res.belowLower
-      ? `<div class="dc-ref-current" style="color:#b45309">${tr('下限建议尺寸回算后 M_N = {a} mm < M_N,min = {b} mm；请复核取整输入。', [fmt2(res.actualMin), fmt2(res.MnMin)])}</div>`
-      : '');
   return `<div class="dc-ref-main">
-    <div>${tr('颈模数参考范围 M_N')}：${fmt2(res.MnMin)} ~ ${fmt2(res.MnMax)} mm</div>
-    <div>${theoryTxt}</div>
-    <div><b>${recTxt}</b> <span class="chip">${rangeState}</span></div>
-    <div>${tr('回算实际 M_N')}：${tr('下限尺寸')} <b>${fmt2(res.actualMin)}</b> mm · ${tr('上限尺寸')} <b>${fmt2(res.actualMax)}</b> mm</div>
-    ${warnTxt}
+    <div><b>${recTxt}</b></div>
   </div>`;
+}
+
+/** 补缩距离结果 HTML（单独刷新，不重建整张卡；输入无效时明确提示，不显示假结果）。 */
+function feedResultHtml(feed) {
+  if (!feed.ok) {
+    return `<div class="dc-ref-main dc-ref-bad">${tr('无法计算：请输入有效的“需要补缩位置的壁厚”（mm）')}</div>`;
+  }
+  return `<div class="dc-ref-current">${tr('计算采用壁厚 s')}：<b>${fmt2(feed.s)}</b> mm</div>
+    <div class="dc-ref-stats">
+      <div class="dc-ref-stat"><div>${tr('板状参考 2s')}</div><b>${fmt2(feed.plate)}</b><span> mm</span></div>
+      <div class="dc-ref-stat"><div>${tr('杆状参考 1.2s')}</div><b>${fmt2(feed.bar)}</b><span> mm</span></div>
+    </div>`;
 }
 
 /** 两卡 HTML：冒口颈 + 补缩距离（底部统一提醒由调用方加一次） */
 export function renderRiserReferenceCards({ modulus, wallThickness } = {}) {
   const feed = calcFeedingReference({ wallThickness });
   const mf = num(Number(modulus));
+  const wallInit = num(Number(wallThickness));
   return `<div class="dc-ref-grid" data-ref-grid>
     <div class="dc-ref-card" data-ref-card data-modulus="${mf != null && mf > 0 ? mf : ''}">
       <div class="dc-ref-title">${tr('冒口颈尺寸参考')} <span class="chip">${tr('DISA 模数法')}</span></div>
@@ -232,13 +229,15 @@ export function renderRiserReferenceCards({ modulus, wallThickness } = {}) {
       <div class="dc-ref-current" data-rect-note hidden>${tr('长方形：输入已知边长 a（mm），计算另一边长 b 的参考范围。')}</div>
       <div data-ref-neck-result>${neckResultHtml(calcNeckReference({ modulus: mf }))}</div>
     </div>
-    <div class="dc-ref-card" data-ref-feed>
+    <div class="dc-ref-card" data-ref-card data-ref-feed>
       <div class="dc-ref-title">${tr('补缩距离经验参考')} <span class="chip">${tr('经验参考')}</span></div>
-      ${feed.ok ? `<div class="dc-ref-current">${tr('主体壁厚 s')}：<b>${fmt2(feed.s)}</b> mm ${tr('（STL 主体壁厚）')}</div>
-        <div class="dc-ref-stats">
-          <div class="dc-ref-stat"><div>${tr('板状参考 2s')}</div><b>${fmt2(feed.plate)}</b><span> mm</span></div>
-          <div class="dc-ref-stat"><div>${tr('杆状参考 1.2s')}</div><b>${fmt2(feed.bar)}</b><span> mm</span></div>
-        </div>` : `<div class="dc-ref-main dc-ref-bad">${tr('无法计算：未获得有效主体壁厚')}</div>`}
+      <div class="dc-ref-controls">
+        <span class="dc-ref-inputlabel">${tr('需要补缩位置的壁厚')}</span>
+        <input class="field-input" data-ref-wall type="number" min="0" step="any" value="${wallInit != null && wallInit > 0 ? wallInit : ''}" placeholder="${tr('请输入壁厚')}" aria-label="${tr('需要补缩位置的壁厚')}">
+        <span class="f-unit">mm</span>
+      </div>
+      <div class="dc-ref-current" data-ref-wall-source>${wallInit != null && wallInit > 0 ? tr('默认取 STL 主体壁厚；可改为实际补缩位置壁厚。') : tr('未获得默认壁厚，请输入实际补缩位置壁厚。')}</div>
+      <div data-ref-feed-result>${feedResultHtml(feed)}</div>
     </div>
   </div>`;
 }
@@ -252,6 +251,14 @@ export function bindRiserReference(root) {
     const sideUnit = card.querySelector('[data-ref-side-unit]');
     const rectNote = card.querySelector('[data-rect-note]');
     const out = card.querySelector('[data-ref-neck-result]');
+    const wall = card.querySelector('[data-ref-wall]');
+    const feedOut = card.querySelector('[data-ref-feed-result]');
+    const feedUpdate = () => {
+      if (!wall || !feedOut) return;
+      feedOut.innerHTML = feedResultHtml(calcFeedingReference({ wallThickness: wall.value }));
+    };
+    wall?.addEventListener('input', feedUpdate);
+    if (wall && feedOut) feedUpdate();
     if (!shape || !out) return;
     const update = () => {
       const isRect = shape.value === 'rect';

@@ -108,7 +108,7 @@ try {
   const view = () => evalJs(`document.querySelector('#dc_ws')?.dataset.wsview || ''`);
   const activeText = () => evalJs(`document.querySelector('#dc_resultActive')?.textContent || ''`);
 
-  await send('Page.navigate', { url: URL + '#/designCenter' });
+  await send('Page.navigate', { url: URL + '?hsDebug=1#/designCenter' });
   await wait(1800);
   await viewport(1366, 900);
 
@@ -124,6 +124,39 @@ try {
   check('D2 三维顶部状态只保留文字：无边框/背景/卡片内边距',
     !!badgeStyle && badgeStyle.border === '0px' && badgeStyle.padding === '0px'
     && /rgba\(0, 0, 0, 0\)|transparent/.test(badgeStyle.bg) && !!badgeStyle.text, JSON.stringify(badgeStyle));
+
+  /* 268-B：热节显示开关 */
+  const hsBase = await evalJs(`(() => { const t = document.querySelector('#dc_showHotspots'); const v = window.__view3d;
+    return { exists: !!t, checked: t?.checked, visible: v?.hsGroup?.visible,
+      n: v?.hotspots?.length || 0, projectN: (window.__view3d ? 1 : 0) }; })()`);
+  const projHsBefore = await project(`JSON.stringify(p.getV('hotspots.items') || [])`);
+  check('268-B 设计中心显示热节开关默认勾选且 marker 可见',
+    hsBase.exists && hsBase.checked === true && hsBase.visible === true && hsBase.n > 0, JSON.stringify(hsBase));
+  await evalJs(`document.querySelector('#dc_showHotspots')?.click()`); await wait(200);
+  const hsHidden = await evalJs(`(() => { const v = window.__view3d; return { visible: v?.hsGroup?.visible,
+    n: v?.hotspots?.length || 0, checked: document.querySelector('#dc_showHotspots')?.checked }; })()`);
+  check('268-B 取消勾选只隐藏热节，不清空 marker/热节数据',
+    hsHidden.visible === false && hsHidden.n === hsBase.n && hsHidden.checked === false, JSON.stringify(hsHidden));
+  await evalJs(`(() => { const v = window.__view3d; v?.setHotspots(v.hotspots); })()`); await wait(150);
+  const hsRegen = await evalJs(`(() => { const v = window.__view3d; return { visible: v?.hsGroup?.visible,
+    n: v?.hotspots?.length || 0, checked: document.querySelector('#dc_showHotspots')?.checked }; })()`);
+  check('268-B 重新生成 marker 后仍保持隐藏状态',
+    hsRegen.visible === false && hsRegen.n === hsBase.n && hsRegen.checked === false, JSON.stringify(hsRegen));
+  await evalJs(`document.querySelector('#dc_showHotspots')?.click()`); await wait(200);
+  const hsShown = await evalJs(`(() => { const v = window.__view3d; return { visible: v?.hsGroup?.visible,
+    n: v?.hotspots?.length || 0, checked: document.querySelector('#dc_showHotspots')?.checked }; })()`);
+  const projHsAfter = await project(`JSON.stringify(p.getV('hotspots.items') || [])`);
+  check('268-B 再次勾选恢复显示，热节/项目数据未变化',
+    hsShown.visible === true && hsShown.n === hsBase.n && hsShown.checked === true && projHsAfter === projHsBefore,
+    JSON.stringify(hsShown));
+  await viewport(390, 844, true); await wait(350);
+  const mobToggle = await evalJs(`(() => { const t = document.querySelector('#dc_showHotspots');
+    const c = t?.closest('.dc-view-controls');
+    return { exists: !!t, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+      controlsW: c?.getBoundingClientRect().width || 0 }; })()`);
+  check('268-B 390px 下热节开关可见且无横向溢出',
+    mobToggle.exists && mobToggle.sw <= mobToggle.cw + 1 && mobToggle.controlsW > 0, JSON.stringify(mobToggle));
+  await viewport(1366, 900, false); await wait(250);
   await openField('material.family');
   await setInput('[data-pf="material.family"]', '球铁'); await wait(250);
   await saveClick(); await wait(500);
@@ -191,29 +224,112 @@ try {
   const fmt = (v) => String(parseFloat(v.toFixed(2)));
   check('R7 冒口页有两张独立参考卡（颈 / 补缩距离）',
     refUi.count === 2 && /冒口颈尺寸参考/.test(refUi.neck) && /补缩距离经验参考/.test(refUi.feed), JSON.stringify(refUi).slice(0, 180));
-  check('R7 颈卡使用 Mr_act：显示 M_N≥M_F/3、理论值和建议取整尺寸',
-    Number(refBase.Mf) > 0 && refUi.neck.includes(fmt(mn)) && refUi.neck.includes(fmt(4 * mn))
-    && refUi.neck.includes(String(Math.ceil(4 * mn))), refUi.neck.slice(0, 140));
+  check('R7 颈卡使用 Mr_act，仅显示 M_F 与建议取整范围',
+    Number(refBase.Mf) > 0 && refUi.neck.includes(fmt(refBase.Mf))
+    && /建议取整范围/.test(refUi.neck) && !/回算实际 M_N|颈模数参考范围/.test(refUi.neck), refUi.neck.slice(0, 140));
   check('R7 补缩距离卡同时显示板状 2s 与杆状 1.2s',
     Number(refBase.s) > 0 && refUi.feed.includes(fmt(2 * Number(refBase.s))) && refUi.feed.includes(fmt(1.2 * Number(refBase.s))), refUi.feed.slice(0, 140));
-  check('R7 两张卡下方有统一经验提醒', /以上为经验参数/.test(refUi.note), refUi.note.slice(0, 80));
+  check('R7 两张卡下方有统一简短经验提醒', /经验参考，需结合材料、连接和工艺复核/.test(refUi.note), refUi.note.slice(0, 80));
+
+  /* 264 C：补缩位置壁厚独立输入（本地，不写项目） */
+  const feedBase = await evalJs(`(() => { const i = document.querySelector('[data-ref-wall]');
+    return { value: i?.value || '', text: document.querySelector('[data-ref-feed-result]')?.innerText || '' }; })()`);
+  check('264-C 补缩卡默认壁厚取 process.wallUsed，并显示本地输入',
+    String(feedBase.value) === String(refBase.s) && String(feedBase.text).includes(fmt(2 * Number(refBase.s))) && String(feedBase.text).includes(fmt(1.2 * Number(refBase.s))),
+    JSON.stringify(feedBase).slice(0, 180));
+  const coreBefore = await evalJs(`[...document.querySelectorAll('#dc_resultActive .dc-core-value')].map(e => e.textContent.trim())`);
+  await setInput('[data-ref-wall]', '20'); await wait(250);
+  const feed20 = await evalJs(`document.querySelector('[data-ref-feed-result]')?.innerText || ''`);
+  const wallAfter = await project(`p.getV('process.wallUsed')`);
+  const coreAfter = await evalJs(`[...document.querySelectorAll('#dc_resultActive .dc-core-value')].map(e => e.textContent.trim())`);
+  check('264-C 修改补缩壁厚不改变冒口核心结果', JSON.stringify(coreBefore) === JSON.stringify(coreAfter), JSON.stringify({ coreBefore, coreAfter }));
+  check('264-C 修改壁厚后板 2s / 杆 1.2s 即时更新，且不写 process.wallUsed',
+    /40/.test(feed20) && /24/.test(feed20) && String(wallAfter) === String(refBase.s), JSON.stringify({ feed20, wallAfter }).slice(0, 220));
+  await setInput('[data-ref-wall]', '0'); await wait(250);
+  const feedBad = await evalJs(`document.querySelector('[data-ref-feed-result]')?.textContent || ''`);
+  check('264-C 无有效壁厚时明确提示，不输出假结果', /无法计算/.test(feedBad) && /需要补缩位置的壁厚/.test(feedBad), feedBad.slice(0, 120));
+  await setInput('[data-ref-wall]', String(refBase.s)); await wait(150);
+
+  /* 264 B：设计中心结果页的梯形显示与实际几何 */
+  await evalJs(`document.querySelector('#dc_resultNav [data-nav="gating"]')?.click()`); await wait(350);
+  const dcTrap = await evalJs(`(() => { const box = document.querySelector('[data-runner-section-box]');
+    const m = box?.querySelector('[data-runner-trap-metrics]');
+    return { kind: box?.dataset.runnerKind || '', text: m?.innerText || '' }; })()`);
+  check('264-B 设计中心梯形显示实际上底/下底/高，不显示旧 a/2a',
+    ['flat', 'tall', 'standard'].includes(dcTrap.kind) && /上底/.test(dcTrap.text) && /下底/.test(dcTrap.text)
+    && /高/.test(dcTrap.text) && !/上底 a|下底 2a|高 h/.test(dcTrap.text), JSON.stringify(dcTrap).slice(0, 220));
+  const dcGatingFolds = await evalJs(`(() => {
+    const folds = [...document.querySelectorAll('#dc_resultActive [data-fig-fold]')];
+    return { keys: folds.map(f => f.dataset.figFold), anyOpen: folds.some(f => f.open),
+      svg: document.querySelectorAll('#dc_resultActive svg').length,
+      titles: folds.map(f => f.querySelector('.ct-fig-fold-title')?.textContent || ''),
+      oldCard: document.querySelectorAll('#dc_resultActive [data-fig-card]').length };
+  })()`);
+  check('266 设计中心浇注结果区四张独立折叠、默认关闭、无集中卡片',
+    ['fig1','fig2','fig3','fig6'].every(k => dcGatingFolds.keys.includes(k))
+    && !dcGatingFolds.anyOpen && dcGatingFolds.svg === 0 && dcGatingFolds.oldCard === 0
+    && /延长段/.test(dcGatingFolds.titles.join('|')), JSON.stringify(dcGatingFolds).slice(0, 260));
+  await evalJs(`document.querySelector('#dc_resultActive [data-fig-fold="fig3"] summary')?.click()`); await wait(250);
+  const dcGatingOpen = await evalJs(`(() => { const f = document.querySelector('#dc_resultActive [data-fig-fold="fig3"]');
+    return { open: !!f?.open, svg: f?.querySelectorAll('[data-fig-preview] svg').length || 0,
+      title: f?.querySelector('.ct-fig-fold-title')?.textContent || '',
+      note: f?.querySelector('.ct-fig-fold-note')?.textContent || '' }; })()`);
+  check('266 展开图3 直接显示 SVG 缩略图和说明（无需再点弹窗）',
+    dcGatingOpen.open && dcGatingOpen.svg === 1 && /延长段/.test(dcGatingOpen.title) && /不增加未经确认/.test(dcGatingOpen.note),
+    JSON.stringify(dcGatingOpen).slice(0, 240));
+  await evalJs(`document.querySelector('#dc_resultActive [data-fig-fold="fig3"] [data-fig-preview]')?.click()`); await wait(250);
+  const figModal = await evalJs(`(() => { const o = document.querySelector('#ct-fig-overlay');
+    return { open: !!o && !o.hidden, title: o?.querySelector('#ct-fig-title')?.textContent || '',
+      svg: o?.querySelectorAll('.ct-fig-svg svg').length || 0,
+      download: !!o?.querySelector('[data-fig-download]'), zoom: !!o?.querySelector('[data-fig-zoom]') }; })()`);
+  check('266 点击缩略图仍打开 264 单例大图弹窗',
+    figModal.open && /横浇道尾部/.test(figModal.title) && figModal.svg === 1 && figModal.download && figModal.zoom, JSON.stringify(figModal));
+  await evalJs(`document.querySelector('#ct-fig-overlay [data-fig-zoom]')?.click()`);
+  const figZoom = await evalJs(`document.querySelector('#ct-fig-overlay')?.classList.contains('is-zoomed')`);
+  check('264-A 图集支持放大切换', figZoom === true, String(figZoom));
+  await evalJs(`document.querySelector('#ct-fig-overlay [data-fig-close]')?.click()`);
+  check('264-A 图集可关闭且不残留可见遮罩', await evalJs(`!!document.querySelector('#ct-fig-overlay')?.hidden`));
+  await evalJs(`document.querySelector('#dc_resultNav [data-nav="riser"]')?.click()`); await wait(350);
+
+  /* 266：设计中心冒口结果区 */
+  const dcRiserFolds = await evalJs(`(() => {
+    const folds = [...document.querySelectorAll('#dc_resultActive [data-fig-fold]')];
+    return { keys: folds.map(f => f.dataset.figFold), anyOpen: folds.some(f => f.open),
+      svg: document.querySelectorAll('#dc_resultActive svg').length,
+      titles: folds.map(f => f.querySelector('.ct-fig-fold-title')?.textContent || '') };
+  })()`);
+  check('266 设计中心冒口结果区图4/5 独立折叠、重渲染后仍存在',
+    dcRiserFolds.keys.includes('fig4') && dcRiserFolds.keys.includes('fig5')
+    && !dcRiserFolds.anyOpen && dcRiserFolds.svg === 0
+    && /凹槽/.test(dcRiserFolds.titles.join('|')) && /热节正上方/.test(dcRiserFolds.titles.join('|')),
+    JSON.stringify(dcRiserFolds).slice(0, 260));
+  await evalJs(`document.querySelector('#dc_resultActive [data-fig-fold="fig4"] summary')?.click()`); await wait(250);
+  const dcFig4 = await evalJs(`(() => { const f = document.querySelector('#dc_resultActive [data-fig-fold="fig4"]');
+    return { svg: f?.querySelectorAll('[data-fig-preview] svg').length || 0,
+      note: f?.querySelector('.ct-fig-fold-note')?.textContent || '' }; })()`);
+  check('266 图4 展开显示参考结构/不参与计算说明',
+    dcFig4.svg === 1 && /参考结构/.test(dcFig4.note) && /不参与本计算器结果/.test(dcFig4.note), JSON.stringify(dcFig4).slice(0, 220));
+  const foldTheme = await evalJs(`(() => { const f = document.querySelector('#dc_resultActive [data-fig-fold="fig4"]');
+    document.documentElement.setAttribute('data-theme', 'dark');
+    const dark = { bg: getComputedStyle(f).backgroundColor, color: getComputedStyle(f.querySelector('.ct-fig-fold-title')).color };
+    document.documentElement.setAttribute('data-theme', 'light');
+    const light = { bg: getComputedStyle(f).backgroundColor };
+    return { dark, light }; })()`);
+  check('266 折叠入口暗色主题可读（不透明背景、标题颜色有效）',
+    foldTheme.dark.bg !== 'rgba(0, 0, 0, 0)' && foldTheme.dark.color !== foldTheme.dark.bg, JSON.stringify(foldTheme));
   // 长方形交互：有效 a 应给出 b；无效 a 应明确提示，不得输出假尺寸
   await evalJs(`(() => { const s = document.querySelector('[data-ref-shape]'); s.value = 'rect'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`); await wait(200);
   await evalJs(`(() => { const i = document.querySelector('[data-ref-side]'); i.value = '100'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await wait(200);
   const rectOk = await evalJs(`document.querySelector('[data-ref-neck-result]')?.textContent || ''`);
-  check('R7 长方形：a=100 给出 b 参考范围/建议取整 b', /b 参考范围/.test(rectOk) && /建议取整 b/.test(rectOk), rectOk.slice(0, 100));
-  check('R8 长方形颈卡：b 上限取整超出 M_N,max 时明确提示，不伪造范围内',
-    /回算实际 M_N/.test(rectOk) && /上限取整后超出 M_N,max/.test(rectOk) && /M_N,max/.test(rectOk),
-    rectOk.slice(0, 220));
+  check('R7 长方形：a=100 给出建议取整 b，不展示理论范围', /建议取整 b/.test(rectOk) && !/b 参考范围|回算实际 M_N/.test(rectOk), rectOk.slice(0, 100));
+  check('R8 长方形颈卡：普通界面不显示取整超限/回算推导',
+    !/回算实际 M_N|上限取整后超出|M_N,max/.test(rectOk), rectOk.slice(0, 220));
   await evalJs(`(() => { const i = document.querySelector('[data-ref-side]'); i.value = '1'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await wait(200);
   const rectBad = await evalJs(`document.querySelector('[data-ref-neck-result]')?.textContent || ''`);
   check('R7 长方形：a≤2M_N 明确提示输入不适用，不输出假尺寸', /输入不适用/.test(rectBad), rectBad.slice(0, 100));
-  check('R8 颈卡显示模数参考范围与尺寸参考范围',
-    /颈模数参考范围/.test(refUi.neck) && /参考范围/.test(refUi.neck) && /建议取整范围/.test(refUi.neck), refUi.neck.slice(0, 160));
-  check('R8 颈卡回算上下限实际 M_N，并按实际值标注范围状态',
-    /回算实际 M_N/.test(refUi.neck)
-    && (/上下限均在参考范围内/.test(refUi.neck) || /上限取整后超出 M_N,max/.test(refUi.neck)),
-    refUi.neck.slice(0, 220));
+  check('R8 颈卡只保留 M_F 与建议取整范围，不显示诊断过程',
+    /当前冒口模数 M_F/.test(refUi.neck) && /建议取整范围/.test(refUi.neck)
+    && !/回算实际 M_N|颈模数参考范围|上下限均在参考范围|上限取整后超出/.test(refUi.neck), refUi.neck.slice(0, 200));
   check('R8 旧模数法冒口颈结果不再展示（只保留新参考卡）',
     !/旧模数法冒口颈/.test(riserText) && !/M_neck/.test(riserText));
   check('R8 冒口顶部防封顶/通气/压力锥提示存在且只集中一处',
@@ -298,9 +414,10 @@ try {
   const autoBack = await poll(`document.querySelector('[data-runner-section-box]')?.dataset.runnerKind === ${JSON.stringify(autoExpected)} ? 1 : 0`, 20000, 500);
   check('R8-FIX 恢复自动匹配后按开放/封闭类型回到推荐梯形', !!autoBack,
     `expected=${autoExpected} actual=${await evalJs(`document.querySelector('[data-runner-section-box]')?.dataset.runnerKind || ''`)}`);
-  check('R8 内浇口数量统一为整模总口径，并有说明',
-    gatingText.includes('内浇口总数（整模，全部铸件合计）')
-    && gatingText.includes('内浇口总数为整套浇注系统中所有铸件的内浇口数量合计。'));
+  const gatingAllText = await evalJs(`document.querySelector('#dc_resultActive')?.textContent || ''`);
+  check('R8 内浇道数量统一为整模总口径，并有说明',
+    gatingAllText.includes('内浇道数量（整模合计）')
+    && gatingAllText.includes('内浇道数量为整套浇注系统中所有铸件的内浇道数量合计。'));
 
   /* ============================================================
      3 · S5-05：H/D 四档与结果一致性
@@ -467,6 +584,10 @@ try {
 
   /* 独立冒口设计计算器：同一模块、同一两张卡 */
   await evalJs(`location.hash = '#/calculators/riser'`); await wait(900);
+  const weightLabel = await evalJs(`document.querySelector('#r_cast_wt')?.closest('.field')?.querySelector('.field-label')?.textContent.trim() || ''`);
+  check('270 冒口重量字段中文文案准确：净重/出品率参考/不参与尺寸',
+    /铸件净重（用于单件出品率参考；不参与冒口尺寸计算）/.test(weightLabel) && !/体积校验用/.test(weightLabel), weightLabel);
+  check('268-B 独立冒口计算器无热节显示开关', !(await evalJs(`!!document.querySelector('#dc_showHotspots')`)));
   const calcRef = await evalJs(`(() => {
     const cards = [...document.querySelectorAll('.dc-ref-card')];
     return { count: cards.length, neck: cards.some(c => /冒口颈尺寸参考/.test(c.textContent)),
@@ -474,6 +595,25 @@ try {
   })()`);
   check('R7 独立冒口计算器同样显示颈/补缩距离两张参考卡',
     calcRef.count === 2 && calcRef.neck && calcRef.feed, JSON.stringify(calcRef));
+  const rFigFolds = await evalJs(`(() => { const folds = [...document.querySelectorAll('#r_results ~ [data-fig-fold], .calc-col [data-fig-fold]')];
+    return { keys: folds.map(f => f.dataset.figFold), anyOpen: folds.some(f => f.open),
+      svg: document.querySelectorAll('#r_results svg').length,
+      old: document.querySelectorAll('[data-fig-card], .ct-fig-links').length }; })()`);
+  check('266 独立冒口计算器图4/5 独立折叠、默认关闭、无集中卡片',
+    rFigFolds.keys.includes('fig4') && rFigFolds.keys.includes('fig5')
+    && !rFigFolds.anyOpen && rFigFolds.svg === 0 && rFigFolds.old === 0, JSON.stringify(rFigFolds));
+  await evalJs(`document.querySelector('[data-fig-fold="fig4"] summary')?.click()`); await wait(250);
+  const rFigOpen = await evalJs(`(() => { const f = document.querySelector('[data-fig-fold="fig4"]');
+    return { open: !!f?.open, svg: f?.querySelectorAll('[data-fig-preview] svg').length || 0,
+      title: f?.querySelector('.ct-fig-fold-title')?.textContent || '' }; })()`);
+  check('266 独立冒口计算器展开图4 直接显示图片',
+    rFigOpen.open && rFigOpen.svg === 1 && /凹槽/.test(rFigOpen.title), JSON.stringify(rFigOpen));
+  await evalJs(`document.querySelector('[data-fig-fold="fig4"] summary')?.click()`); await wait(100);
+  const calcWallBase = await evalJs(`document.querySelector('[data-ref-wall]')?.value || ''`);
+  await setInput('[data-ref-wall]', '10'); await wait(250);
+  const calcFeed = await evalJs(`document.querySelector('[data-ref-feed-result]')?.innerText || ''`);
+  check('264-C 独立冒口计算器同样即时更新本地壁厚参考', /20/.test(calcFeed) && /12/.test(calcFeed), JSON.stringify({ calcWallBase, calcFeed }).slice(0, 180));
+  await setInput('[data-ref-wall]', calcWallBase); await wait(150);
   check('R8-FIX 独立冒口计算器：发热/保温选项存在，补缩效率输入已移除',
     await evalJs(`!!document.querySelector('#r_shape option[value="insulated"]') && !document.querySelector('#r_eff_open')`));
   await evalJs(`(() => { const s = document.querySelector('#r_shape'); s.value = 'insulated'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`); await wait(300);
@@ -503,6 +643,7 @@ try {
   await evalJs(`document.querySelector('#r_modal [data-close]')?.click()`); await wait(200);
 
   await evalJs(`location.hash = '#/calculators/gating'`); await wait(900);
+  check('268-B 浇注计算器/非设计中心无热节显示开关', !(await evalJs(`!!document.querySelector('#dc_showHotspots')`)));
   const gtrap = await evalJs(`(() => {
     const s = document.querySelector('#g_runnerSection');
     return { select: !!s, opts: s ? [...s.options].map(o => o.value) : [], value: s?.value || '',
@@ -516,6 +657,7 @@ try {
     && ['standard', 'flat', 'tall'].includes(gtrap.value) && gtrap.rectHidden && !gtrap.trapHidden
     && !gtrap.oldCard && /上底/.test(gtrap.text) && /下底/.test(gtrap.text) && /总实际/.test(gtrap.text),
     JSON.stringify(gtrap).slice(0, 200));
+  check('264-B 独立浇注计算器不显示旧 a/2a 比例符号', !/上底 a|下底 2a|高 h/.test(gtrap.text), gtrap.text.slice(0, 160));
   const top1 = parseFloat(await evalJs(`document.querySelector('#g_tr_top .rv')?.textContent || ''`));
   await setInput('#g_trapN', '2'); await wait(700);
   const trap2 = await evalJs(`(() => { const t = document.querySelector('#g_runnerTrapResults')?.innerText || '';
@@ -526,6 +668,9 @@ try {
   check('R8-FIX 独立浇注计算器修改梯形数量后尺寸即时更新，A_run/n 不重复除',
     trap2.count === '2' && !trap2.bad && Number.isFinite(top2) && Number.isFinite(top1) && top2 < top1
     && /目标/.test(trap2.total), JSON.stringify(trap2).slice(0, 180));
+  const areaPair = String(trap2.total).match(/([\d.]+)\s*\/\s*([\d.]+)/);
+  check('264-B 独立浇注计算器显示的实际总面积不小于目标面积',
+    areaPair && Number(areaPair[1]) >= Number(areaPair[2]), String(trap2.total).slice(0, 120));
   await setInput('#g_runnerSection', 'rect'); await wait(700);
   const rectUi = await evalJs(`(() => ({ value: document.querySelector('#g_runnerSection')?.value || '',
     rectHidden: !!document.querySelector('#g_runnerRectResults')?.hidden,
@@ -546,6 +691,66 @@ try {
   await viewport(390, 844, true); await wait(500);
   const mobG = await evalJs(`(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }))()`);
   check('390px：独立浇注计算器新增截面/数量控件无横向溢出', mobG.sw <= mobG.cw + 1, JSON.stringify(mobG));
+  const gFigFolds = await evalJs(`(() => { const folds = [...document.querySelectorAll('[data-fig-fold]')];
+    return { keys: folds.map(f => f.dataset.figFold), anyOpen: folds.some(f => f.open),
+      svg: document.querySelectorAll('#g_ig_area svg, #g_sp_area svg').length,
+      old: document.querySelectorAll('[data-fig-card], .ct-fig-links').length,
+      titles: folds.map(f => f.querySelector('.ct-fig-fold-title')?.textContent || '') }; })()`);
+  check('266 独立浇注计算器图1/2/3/6 独立折叠、默认关闭、无集中卡片',
+    ['fig1','fig2','fig3','fig6'].every(k => gFigFolds.keys.includes(k))
+    && !gFigFolds.anyOpen && gFigFolds.svg === 0 && gFigFolds.old === 0
+    && /内浇口/.test(gFigFolds.titles.join('|')) && /延长段/.test(gFigFolds.titles.join('|')),
+    JSON.stringify(gFigFolds).slice(0, 260));
+  await evalJs(`document.querySelector('[data-fig-fold="fig6"] summary')?.click()`); await wait(250);
+  const mobFold = await evalJs(`(() => { const f = document.querySelector('[data-fig-fold="fig6"]');
+    const svg = f?.querySelector('[data-fig-preview] svg');
+    let ratioOk = false;
+    if (svg) { const r = svg.getBoundingClientRect(); const vb = svg.viewBox.baseVal;
+      ratioOk = r.height > 0 && Math.abs((r.width / r.height) - (vb.width / vb.height)) < 0.03; }
+    return { open: !!f?.open, svg: svg ? 1 : 0, sw: document.documentElement.scrollWidth,
+      cw: document.documentElement.clientWidth, ratioOk }; })()`);
+  check('266 390px：图6 展开后直接显示图片，比例不变且页面无横向溢出',
+    mobFold.open && mobFold.svg === 1 && mobFold.ratioOk && mobFold.sw <= mobFold.cw + 1, JSON.stringify(mobFold));
+  await evalJs(`document.querySelector('[data-fig-fold="fig6"] [data-fig-preview]')?.click()`); await wait(250);
+  const figGModal = await evalJs(`(() => { const o = document.querySelector('#ct-fig-overlay');
+    return { open: !!o && !o.hidden, title: o?.querySelector('#ct-fig-title')?.textContent || '', svg: o?.querySelectorAll('.ct-fig-svg svg').length || 0 }; })()`);
+  check('266 点击图6 缩略图从浇注计算器正常打开大图', figGModal.open && /直浇道底部浇口窝/.test(figGModal.title) && figGModal.svg === 1, JSON.stringify(figGModal));
+  await evalJs(`document.querySelector('#ct-fig-overlay [data-fig-close]')?.click()`);
+  await evalJs(`document.querySelector('[data-fig-fold="fig6"] summary')?.click()`); await wait(100);
+  const allFigs = await evalJs(`(async () => {
+    const m = await import('/js/views/processFigures.js');
+    const out = [];
+    for (const k of ['fig1','fig2','fig3','fig4','fig5','fig6']) {
+      m.openProcessFigure(k);
+      const o = document.querySelector('#ct-fig-overlay');
+      out.push({ k, open: !!o && !o.hidden, title: o?.querySelector('#ct-fig-title')?.textContent || '',
+        svg: o?.querySelectorAll('.ct-fig-svg svg').length || 0,
+        notes: /结构要点/.test(o?.querySelector('#ct-fig-notes')?.textContent || ''),
+        download: o?.querySelector('[data-fig-download]')?.textContent || '' });
+    }
+    m.closeProcessFigure();
+    return out;
+  })()`);
+  check('264-A 六图均可打开且保留原始 SVG/说明/下载入口',
+    allFigs.length === 6 && allFigs.every(x => x.open && x.svg === 1 && x.notes && /下载/.test(x.download)),
+    JSON.stringify(allFigs).slice(0, 260));
+  const mobModal = await evalJs(`(async () => {
+    const m = await import('/js/views/processFigures.js');
+    m.openProcessFigure('fig1');
+    await new Promise(r => setTimeout(r, 80));
+    const o = document.querySelector('#ct-fig-overlay');
+    const sw = document.documentElement.scrollWidth, cw = document.documentElement.clientWidth;
+    document.documentElement.setAttribute('data-theme', 'dark');
+    const darkBg = getComputedStyle(o.querySelector('.ct-fig-dialog')).backgroundColor;
+    const whiteSvg = getComputedStyle(o.querySelector('.ct-fig-svg')).backgroundColor;
+    document.documentElement.setAttribute('data-theme', 'light');
+    m.closeProcessFigure();
+    return { sw, cw, darkBg, whiteSvg };
+  })()`);
+  check('264-A 390px/暗色：图集不撑破页面，外壳随主题、图内保持白底',
+    mobModal.sw <= mobModal.cw + 1 && mobModal.whiteSvg === 'rgb(255, 255, 255)' && mobModal.darkBg !== mobModal.whiteSvg,
+    JSON.stringify(mobModal));
+  await evalJs(`document.querySelector('#ct-fig-overlay [data-fig-close]')?.click()`);
   await viewport(1366, 900, false); await wait(300);
 
   console.log('\n运行时异常：' + (exceptions.length ? exceptions.join('; ') : '无 ✅'));

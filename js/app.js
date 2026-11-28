@@ -9,6 +9,7 @@ import * as wizardView from './views/wizard.js';
 import * as homeView from './views/home.js';
 import * as donateView from './views/donateView.js';
 import * as searchView from './views/search.js';
+import * as guideView from './views/guide.js';
 import * as devmode from './devmode.js';
 import * as context from './context.js';
 import * as liveSearch from './liveSearch.js';
@@ -81,7 +82,7 @@ document.getElementById('themeBtn')?.addEventListener('click', cycleTheme);
 function parseHash() {
   const h = location.hash.replace(/^#\/?/, '');
   const [view = 'home', ...rest] = h.split('/');
-  return { view: isKnownView(view) ? view : 'home', params: { id: rest[0], cat: rest[0] } };
+  return { view: isKnownView(view) ? view : 'home', params: { id: rest[0], cat: rest[0], sub: rest[1] || null } };
 }
 
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
@@ -259,7 +260,11 @@ ctxModalEl.addEventListener('click', (e) => {
   if (e.target === ctxModalEl || e.target.closest('[data-close-ctx]')) ctxModalEl.hidden = true;
 });
 
-/* ---- 反馈（请用户发邮件反馈问题 + 感谢） ---- */
+/* ---- 使用指南：顶栏情境入口（指南弹窗由 guide.js 渲染） ---- */
+document.getElementById('btnGuide')?.addEventListener('click', () => guideView.openGuide());
+guideView.bindGuide();
+
+/* ---- 反馈（GitHub Issues / 邮件） ---- */
 document.getElementById('btnSource').addEventListener('click', () => {
   const m = document.getElementById('feedbackModal');
   if (m) m.hidden = false;

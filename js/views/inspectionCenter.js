@@ -67,7 +67,7 @@ import { analyzeHotspotsV3Sliced } from '../engine/v3/hotspotV3.js';
 // PHASE 95：bodyRefOf = 可信主体壁厚链（PHASE 26 定稿：bodyWallOf + tP50 取大）。
 //   浇注时间公式需要"主体壁厚"，这里**复用设计中心同一条链**，不另起一套口径。
 import { toViewResult, bodyRefOf } from '../engine/v3/v3ViewAdapter.js';
-// PHASE 95：材质表来自经典浇注系统计算器（唯一来源），检测中心不复制密度表
+// PHASE 95：材质表来自浇注系统设计计算器（唯一来源），检测中心不复制密度表
 import { MATERIALS } from '../../calcs/gating.js';
 import { ModelView3D } from './components/modelView3D.js';
 import { objectMetrics } from '../model/objectMetrics.js';
@@ -106,7 +106,7 @@ import { markRelocalizable } from '../i18n/viewState.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (v, d = 1) => (typeof v === 'number' && Number.isFinite(v) ? parseFloat(v.toFixed(d)).toString() : '—');
 
-/* ---- PHASE 95：材料大类 → 经典浇注系统计算器的材料键 ----
+/* ---- PHASE 95：材料大类 → 浇注系统设计计算器的材料键 ----
    ⚠ 与 calcs/calcManifest.js 的 matKeyOf 是**同一张表**（测试 95-N 逐项断言两者一致）。
       这里不直接 import calcManifest，是因为它会连带 import js/model/CastingProject.js
       （项目参数中心），检测中心不需要那套东西 —— 用 5 行映射换掉一整棵依赖树。
@@ -1187,7 +1187,7 @@ function pourBlock(d) {
     </div>
     <div class="pi-pour-src">${src}${p.volumeCm3 != null ? ` · ${tr('产品体积')} ${fmt(p.volumeCm3, 1)} cm³` : ''}</div>
     ${p.missing.length ? `<div class="pi-pour-miss">⚠ ${tr('缺少')}：${p.missing.map(m => tr(POUR_REASON_TEXT[m] || m)).join('、')}</div>` : ''}
-    <details class="sc-fold"><summary>ⓘ ${tr('浇注时间 / 流量口径')}</summary><div class="field-hint">${tr('浇注时间 = 经典浇注系统计算器（浇注系统设计工具）按「材质 + 产品重量 + 主体壁厚」算得，与设计中心同一个公式；总流量 = 浇注金属液体积 ÷ 浇注时间；平均内浇口速度 = 总流量 ÷ 内浇口总面积。浇注金属液体积 = 产品重量 ÷ 出品率 ÷ 密度（与经典计算器同口径，含冒口与浇道本身的金属）。')}</div></details>
+    <details class="sc-fold"><summary>ⓘ ${tr('浇注时间 / 流量口径')}</summary><div class="field-hint">${tr('浇注时间 = 浇注系统设计计算器按「材质 + 产品重量 + 主体壁厚」算得，与设计中心同一个公式；总流量 = 浇注金属液体积 ÷ 浇注时间；平均内浇口速度 = 总流量 ÷ 内浇口总面积。浇注金属液体积 = 产品重量 ÷ 出品率 ÷ 密度（与浇注系统设计计算器同口径，含冒口与浇道本身的金属）。')}</div></details>
   </div>`;
 }
 

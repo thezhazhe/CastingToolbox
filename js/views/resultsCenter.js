@@ -3,7 +3,7 @@
 // 结构（产品级三页）：结果导航 + 当前页结果 + 操作区
 //   Page1 ① 铸件结构工艺性 —— 铸造工艺性卡片（castability.js 复用）+ 线收缩率/加工余量小卡片
 //   Page2 ② 冒口设计       —— riserSection（runRiser 输出；多热结逐块展示）
-//   Page3 ③ 经典浇注系统   —— gatingSection（尺寸与总截面积 → 校核 → 详细折叠）
+//   Page3 ③ 浇注系统设计   —— gatingSection（尺寸与总截面积 → 校核 → 详细折叠）
 //   出品率与铁水重量页按 77.txt 从设计中心剔除（计算仍执行，供报告/熔炼加料使用）
 //   其余可选模块（chill/sandbox/charge/shakeout）若被外部注入结果则殿后
 // 数据来自 designCenter 执行结果（calcs/ 纯函数输出）；本文件无任何公式，只做编排/展示
@@ -11,7 +11,7 @@
 import * as proj from '../model/CastingProject.js';
 import { CALC_MANIFEST, ingateRec, runnerRec, VENT_D_DEFAULT } from '../../calcs/calcManifest.js';
 import { RISER_SHAPES } from '../../calcs/riser.js';
-import { saveFile } from '../download.js';
+import { saveFile, reportFileName } from '../download.js';
 import { buildWorkflowReport, LEVEL_TEXT } from './reportGenerator.js';
 import { riserWarning } from './riserStatus.js';
 import { buildPage1Data, page1Html } from './processPage1.js';
@@ -21,8 +21,10 @@ import {
   renderRiserReferenceCards, bindRiserReference, referenceNote, riserTopNote,
   insulatedFormulaNote, insulatedNoEfficiencyNote, insulatedLimitNote,
 } from './riserReference.js';
-import { RUNNER_SECTIONS, defaultTrapezoidKind, runnerSectionNote } from './gatingReference.js';
+import { RUNNER_SECTIONS, defaultTrapezoidKind } from './gatingReference.js';
 import { ENG_NOTES } from './gatingView.js';
+import { grayIronRiserTipHtml } from './materialTips.js';
+import { figureAccordion } from './processFigures.js';
 import { t as tr, isEn } from '../i18n/index.js';
 
 const fmt = (v, d = 1) => (typeof v === 'number' && Number.isFinite(v) ? parseFloat(v.toFixed(d)).toString() : '—');
@@ -303,6 +305,17 @@ function riserSection(r, ctx = {}) {
   const items = (r.items && r.items.length) ? r.items : [r];
   const lv = LEVEL_TEXT[r.level] || ['🟡', '需人工复核'];
   const multi = items.length > 1;
+  /* PHASE188-B：灰铁无冒口知识提示放在推荐冒口参数上方。
+     只复用 materialTips.js 的判断与文案；球铁条件卡仍留在分析条件区，不在这里重复。
+     r.blocked 时刻意不显示：此时没有推荐参数，知识提示与“分析失败”并排容易被误读。 */
+  const riserGrayTip = grayIronRiserTipHtml(
+    proj.getV('material.family') || '',
+    proj.getV('hotspots.status'),
+    proj.getV('hotspots.items') || [],
+  );
+  const riserGrayTipHtml = riserGrayTip
+    ? `<div class="dc-riser-material-tip" data-riser-material-tip>${riserGrayTip}</div>`
+    : '';
   /* 153.txt §十.A：参与设计的热结与实际采用的 Mc 必须能一眼核对（多热结时尤其重要）。 */
   const pickedTxt = items.map((it, i) => `H${it.hsId ?? i + 1} · Mc ${fmt(it.Mc, 1)} mm`).join('　');
   // PHASE 78（78.txt 五）：多热结「分页」——点「热结 1 / 热结 2」切换各自冒口信息，避免纵向堆叠
@@ -321,8 +334,11 @@ function riserSection(r, ctx = {}) {
   return `<div class="dc-result-sec">
     <div class="dc-sec-title">② ${tr('冒口设计')} <span class="chip">${lv[0]} ${tr(lv[1])}</span>
       ${multi ? `<span class="chip">${tr('{n} 个热结 · 分别设计', [items.length])}</span>` : ''}</div>
+    ${riserGrayTipHtml}
     ${riserShapeRow(r)}
+    ${figureAccordion('fig4')}
     ${body}
+    ${figureAccordion('fig5')}
     <div class="dc-hint-line" data-riser-picked>${tr('参与设计：')}${esc(pickedTxt)}
       <button type="button" class="dc-mini-btn" data-edit-param="process.mcHotspot">✎ ${tr('改热结/Mc')}</button></div>
     <div class="field-hint dc-eng-note" data-eng-note>${tr('Campbell：冒口优先错位侧上方接入热节；T 字交叉会自成热节、需要更大模数。')}</div>
@@ -339,7 +355,7 @@ function riserSection(r, ctx = {}) {
   </div>`;
 }
 
-/* ================= Page3 经典浇注系统（75.txt §12：推荐方案→关键尺寸→示意图→关键计算→详细折叠） ================= */
+/* ================= Page3 浇注系统设计（75.txt §12：推荐方案→关键尺寸→示意图→关键计算→详细折叠） ================= */
 
 /**
  * PHASE 78（78.txt 七）：内浇道输入框——把「内浇道厚度 / 个数」两个参数从参数区搬到结果页，
@@ -359,15 +375,17 @@ function ingateBox(g) {
       <label class="dc-edit-fld">${tr('厚度')}
         <input class="dc-edit-inp" type="number" id="dc_gtEdit" step="any" min="0.1" value="${esc(gt)}"><span class="dc-edit-unit">mm</span>
       </label>
-      <label class="dc-edit-fld">${tr('内浇口总数（整模，全部铸件合计）')}
+      <label class="dc-edit-fld">${tr('内浇道数量（整模合计）')}
         <input class="dc-edit-inp" type="number" id="dc_gcEdit" step="1" min="1" value="${esc(gc)}"><span class="dc-edit-unit">${tr('个')}</span>
       </label>
       <span class="dc-edit-res">→ ${isRound ? `⌀${fmt(g.D_g, 0)} mm` : `${tr('单条长')} <b>${fmt(g.L_g, 0)}</b> mm`} · ${tr('总截面')} <b>${fmt(g.Fg, 0)}</b> mm²</span>
     </div>
-    <div class="dc-edit-hint">${tr('推荐：厚')} <b>${rec.gt} mm</b>（${tr('主体壁厚')} ${fmt(wall, 1)} mm ÷ 3）· ${tr('个数')} <b>2~3 ${tr('个')}</b>
-      ${userSet ? ` <button class="dc-mini-btn" id="dc_gtReset">↺ ${tr('用推荐值')}</button>` : ''}
-      ｜ ${isRound ? tr('当前为圆形内浇道（由独立计算器设定）') : tr('内浇道长度按阻流面积反算，取 5 mm 档')}</div>
-    <div class="dc-edit-hint">${tr('内浇口总数为整套浇注系统中所有铸件的内浇口数量合计。')}</div>
+    <div class="dc-edit-hint">${isRound
+      ? tr('推荐：厚 {v} mm（主体壁厚÷3）· 2~3 个；当前为圆形内浇道（由独立计算器设定）。', [rec.gt])
+      : tr('推荐：厚 {v} mm（主体壁厚÷3）· 2~3 个；长度按阻流面积反算，取 5 mm 档。', [rec.gt])}
+      ${userSet ? ` <button class="dc-mini-btn" id="dc_gtReset">↺ ${tr('用推荐值')}</button>` : ''}</div>
+    ${figureAccordion('fig1')}
+    ${figureAccordion('fig2')}
   </div>`;
 }
 
@@ -390,15 +408,14 @@ function runnerBox(g) {
   const rt = g.rt > 0 ? g.rt : rec.rt;
   const rc = g.rc > 0 ? g.rc : rec.rc;
   const rectUserSet = (proj.getV('process.runnerThk') || 0) > 0 || (proj.getV('production.runnerN') || 0) > 0;
-  const need = g.A_run > 0 ? fmt(g.A_run, 0) + ' mm²' : '—';
   const options = Object.values(RUNNER_SECTIONS).map(s =>
     `<option value="${s.key}" ${s.key === section ? 'selected' : ''}>${tr(s.label)}</option>`).join('');
   const trapMetrics = rs?.ok !== false ? `<div class="dc-gating-metrics" data-runner-trap-metrics>
-      <div><span>${tr('上底 a')}</span><b>${fmt(rs?.top, 2)} mm</b></div>
-      <div><span>${tr('下底 2a')}</span><b>${fmt(rs?.bottom, 2)} mm</b></div>
-      <div><span>${tr('高 h')}</span><b>${fmt(rs?.height, 2)} mm</b></div>
-      <div><span>${tr('单条实际 / 目标')}</span><b>${fmt(rs?.actualEach, 0)} / ${fmt(rs?.targetEach, 0)} mm²</b></div>
-      <div><span>${tr('总实际 / 目标')}</span><b>${fmt(rs?.actualTotal, 0)} / ${fmt(g.A_run, 0)} mm²</b></div>
+      <div><span>${tr('上底')}</span><b>${fmt(rs?.top, 2)} mm</b></div>
+      <div><span>${tr('下底')}</span><b>${fmt(rs?.bottom, 2)} mm</b></div>
+      <div><span>${tr('高')}</span><b>${fmt(rs?.height, 2)} mm</b></div>
+      <div><span>${tr('单条实际面积')}</span><b>${fmt(rs?.actualEach, 0)} mm²</b></div>
+      <div><span>${tr('总实际面积')}</span><b>${fmt(rs?.actualTotal, 0)} mm²</b></div>
     </div>` : `<div class="dc-edit-hint dc-ref-bad">${tr('无法计算：缺少有效的横浇道目标面积')}</div>`;
   const rectMetrics = `<div class="dc-edit-row">
       <label class="dc-edit-fld">${tr('厚度')}
@@ -409,10 +426,8 @@ function runnerBox(g) {
       </label>
       <span class="dc-edit-res">→ ${tr('单条长')} <b>${fmt(g.L_r, 0)}</b> mm · ${tr('总截面')} <b>${fmt(g.Fr_act, 0)}</b> mm²</span>
     </div>
-    <div class="dc-edit-hint">${tr('横浇道参考面积')} ${need}（${tr('由系统比例的 R 系数给出')}）÷（${tr('厚度')} × ${tr('条数')}）→ ${tr('长度取 5 mm 档')}；
-      ${tr('默认')} <b>${rec.rc} ${tr('条')} × ${tr('厚')} ${rec.rt} mm</b>（${tr('工具既有默认')}）
-      ${rectUserSet ? ` <button class="dc-mini-btn" id="dc_rtReset">↺ ${tr('用默认值')}</button>` : ''}
-      ｜ ${tr('改条数/厚度会同步改变实际面积比 S:R:G 与阻流位置判定')}</div>`;
+    <div class="dc-edit-hint">${tr('参考面积按 S:R:G 确定；长度按（厚度 × 条数）反算，取 5 mm 档。')}
+      ${rectUserSet ? ` <button class="dc-mini-btn" id="dc_rtReset">↺ ${tr('用默认值')}</button>` : ''}</div>`;
   return `<div class="dc-edit-box dc-gating-area" data-runner-section-box data-runner-kind="${section}">
     <div class="dc-edit-head">${tr('横浇道')} <span class="chip">${tr('当前：{s}', [label])}</span>
       <span class="chip">${auto ? tr('自动匹配') : tr('手动选择')}</span></div>
@@ -423,15 +438,14 @@ function runnerBox(g) {
       ${isTrap ? `<label class="dc-edit-fld">${tr('数量')}
         <input class="dc-edit-inp" type="number" id="dc_trapN" step="1" min="1" value="${esc(trapN)}"><span class="dc-edit-unit">${tr('条')}</span>
       </label>` : ''}
-      ${!isTrap ? '' : `<span class="dc-edit-res">→ ${tr('单条目标面积')} <b>${fmt(rs?.targetEach, 0)}</b> mm² · ${tr('总面积')} <b>${fmt(rs?.actualTotal, 0)}</b> mm²</span>`}
     </div>
     ${!isTrap ? rectMetrics : `${trapMetrics}
-      <div class="dc-edit-hint">${tr('目标总面积 A_run = {a} mm²；A_each = A_run ÷ 条数 = {e} mm²。尺寸按 {s} 面积公式反算并回算。', [fmt(g.A_run, 0), fmt(rs?.targetEach, 0), label])}</div>
-      <div class="dc-edit-hint">${runnerSectionNote()}</div>`}
+      <div class="dc-edit-hint">${tr('按梯形面积公式计算，并对显示尺寸进行回算校核；未进行梯形流动仿真。')}</div>`}
     <div class="dc-edit-hint">${auto
-      ? tr('自动匹配：开放式 → 扁梯形；封闭式 → 高梯形；自定义/其它 → 标准梯形。手动选择后会保留。')
+      ? tr('自动匹配：开放→扁梯形，封闭→高梯形，其他→标准梯形；手动选择会保留。')
       : tr('当前为手动选择的截面；系统类型变化不会自动覆盖。')}
       ${!auto ? `<button class="dc-mini-btn" id="dc_runnerAuto">↺ ${tr('恢复自动匹配')}</button>` : ''}</div>
+    ${figureAccordion('fig3')}
   </div>`;
 }
 
@@ -498,7 +512,7 @@ function gatingSection(g, results = {}) {
   const detailRows = [
     [tr('生产条件'), `${tr('型腔数')} ${g.cav} ${tr('件')} · ${tr('预估出品率')} ${fmt(dy, 1)}% · ${tr('造型线')} ${esc(tr(prodLine))} · ${tr('铸造方法')} ${esc(tr(prodMethod))}`],
     [tr('RH（冒口顶面高出铸件顶面）'), `${fmt(g.rh, 1)} mm（${rhSrcTxt}；C = ph + RH）`],
-    [tr('铸件质量 W_c = 单件 × 型腔数'), `${fmt(g.castingMass, 2)} kg（${g.pw} kg × ${g.cav} ${tr('件')}；${tr('仅 P47 浇注时间公式用')}）`],
+    [tr('铸件质量 W_c = 单件 × 型腔数'), `${fmt(g.castingMass, 2)} kg（${g.pw} kg × ${g.cav} ${tr('件')}；${tr('仅用于浇注时间计算')}）`],
     [tr('预计浇铸重量 G（÷ 出品率）'), `${fmt(g.G, 2)} kg（${tr('预估出品率')} ${fmt(g.yv, 1)}%）`],
     [tr('铸件高度 ph / RH'), `${fmt(g.ph, 1)} / ${fmt(g.rh, 1)} mm`],
     ['C = ph + RH', `${fmt(g.Cmm, 1)} mm`],
@@ -506,13 +520,13 @@ function gatingSection(g, results = {}) {
     [tr('P 值（依浇注方向）'), `${fmt(g.Pv, 1)} mm`],
     [tr('平均静压头 Hp'), `${fmt(g.Hp, 1)} mm（${esc(tr(g.pos))}，Ho=${fmt(g.Ho, 0)}）`],
     [`${tr('流速系数 fv')}（${g.filterUsed ? tr('已用过滤网 −0.1') : tr('未用过滤网')}）`, fmt(g.fv, 2)],
-    [tr('浇注时间 t（PHASE 47 公式）'), fmt(g.t, 2) + ' s'],
+    [tr('浇注时间 t（按主体壁厚与 Hp）'), fmt(g.t, 2) + ' s'],
     [tr('阻流截面 A（奥赞）'), fmt(g.A, 0) + ' mm²'],
     [tr('直浇道 S'), '⌀' + fmt(g.D_sp, 0) + ' mm → ' + fmt(g.Fs_act, 0) + ' mm²'],
     [tr('横浇道 R'), runnerDetail],
     [tr('内浇口 G'), shapeTxt + ` → ${fmt(g.Fg, 0)} mm²`],
     [tr('实际面积比 S:R:G'), `${fmt(g.s_r, 2)} : ${fmt(g.r_r, 2)} : ${fmt(g.g_r, 2)}（${tr('实')} ${fmt(g.rrv, 2)} : ${fmt(g.rgv, 2)}）`],
-    [tr('实际阻流截面（P51 判定）'), `${esc(chokeText(g.chokePosition))} · ${fmt(g.chokeArea, 0)} mm²`],
+    [tr('实际阻流截面（按实际截面积判定）'), `${esc(chokeText(g.chokePosition))} · ${fmt(g.chokeArea, 0)} mm²`],
     [tr('理论特征流速 fv√(2gHp)'), fmt(g.vTheory, 2) + ' m/s（' + tr('内部诊断值') + '）'],
     [tr('目标内浇口速度推荐'), g.vTarget ? fmt(g.vTarget, 2) + ' m/s' : tr('铸钢/铜：本工具不设目标速度')],
     [tr('液面上升速度 vL（参考）'), fmt(g.vL, 2) + ' mm/s'],
@@ -521,12 +535,19 @@ function gatingSection(g, results = {}) {
     [tr('铸件重 ÷ G（恒等反算，不是实重统计）'), fmt(g.ya, 1) + '%'],
   ].map(([a, b]) => dt(a, b)).join('');
   /* 146 §8.1：浇注系统核心卡 —— 只放**现有计算链真实提供**的关键尺寸与参数，不为填满卡片造数据。 */
+  const vText = g.vState === 'high'
+    ? tr('略高（R7 ≤{v}）；可在本页增大内浇口总截面后重新分析', [g.vLimit ?? '—'])
+    : g.vState === 'low'
+      ? tr('低于目标区间（可保留）')
+      : g.vState === 'rec'
+        ? tr('在目标区间')
+        : tr('本材质不设目标速度，仅显示计算值');
+  const vCls = g.vState === 'high' ? 'warn' : g.vState === 'rec' ? 'ok' : '';
   const core = `<div class="dc-core-row">
     ${coreCard(tr('预计浇铸重量'), fmt(g.G, 1), 'kg', tr('单件 × 型腔数 ÷ 预估出品率'), '')}
-    ${coreCard(tr('浇注时间 t'), fmt(g.t, 1), 's', tr('PHASE 47 公式（按主壁厚与 Hp）'), '')}
+    ${coreCard(tr('浇注时间 t'), fmt(g.t, 1), 's', tr('按主体壁厚与 Hp 计算'), '')}
     ${coreCard(tr('阻流截面 A'), fmt(g.A, 0), 'mm²', tr('奥赞公式'), '')}
-    ${coreCard(tr('内浇口流速'), fmt(g.vFinal, 2), 'm/s',
-      g.vState === 'high' ? tr('略高（R7 ≤{v}）；可在本页增大内浇口总截面后重新分析', [g.vLimit ?? '—']) : tr('在目标区间或偏低'), g.vState === 'high' ? 'warn' : 'ok')}
+    ${coreCard(tr('内浇口流速'), fmt(g.vFinal, 2), 'm/s', vText, vCls)}
   </div>`;
   const prodBlock = `<div class="dc-gating-prod" data-gating-prod>
     <div class="dc-p1-parthead" style="margin-top:10px">${tr('生产条件')}
@@ -535,7 +556,6 @@ function gatingSection(g, results = {}) {
     <div class="dc-stats">
       ${stat(tr('型腔数（一模件数）'), `${f.production.cav ?? '—'} ${tr('件')}`)}
       ${stat(tr('整模铸件毛坯重'), fmt(ledger.blankTotal, 2) + ' kg')}
-      ${stat(tr('预计浇铸重量 G'), fmt(ledger.pourWt, 2) + ' kg')}
       ${stat(tr('设计预估出品率'), fmt(ledger.designYield, 1) + '%')}
     </div>
     <div class="field-hint">${tr('当前为工艺预估值（G 由它反推）。获得实际出品率后，可手动输入并回算相关参数。')}
@@ -563,7 +583,7 @@ function gatingSection(g, results = {}) {
       <div class="field-hint">${tr('本表是设计口径的重量分解，不是实称产出。G 由预估出品率反推，浇道重是反推残差（带“每腔一套冒口”假设）。实际出品率请用本厂实绩在独立「出品率与铁水重量」计算器中手动输入并回算。')}</div>
     </details>`;
   return `<div class="dc-result-sec">
-    <div class="dc-sec-title">③ ${tr('经典浇注系统设计')} <span class="chip">${esc(tr(g.ratioKey) || '—')}</span>
+    <div class="dc-sec-title">③ ${tr('浇注系统设计')} <span class="chip">${esc(tr(g.ratioKey) || '—')}</span>
       ${rs ? `<span class="chip">${tr('横浇道：{s}', [tr(rs.label || (rs.isTrapezoid ? '梯形' : '矩形'))])}</span>` : ''}
       <span class="chip">${esc(tr(g.systemType) || '—')}</span>
       <button type="button" class="dc-mini-btn" data-edit-param="process.riserHeight">✎ ${tr('修改浇注条件')}</button></div>
@@ -583,11 +603,12 @@ function gatingSection(g, results = {}) {
           <div><span>${tr('参考截面')}</span><b>${fmt(f.areas[0].reference, 0)} mm²</b></div>
         </div>
         <div class="dc-edit-hint">${tr('横浇道/内浇道尺寸按 S:R:G 比例与阻流面积反算；当前阻流位置：')}<b>${esc(chokeText(g.chokePosition))}</b></div>
+        ${figureAccordion('fig6')}
       </div>
       ${runnerBox(g)}
       ${ingateBox(g)}
     </div>
-    ${!g.vr_ok ? `<div class="dc-hint-p1">⚠️ ${tr('排气面积比 {v} 倍不在企业标准 1.5~4 倍内；请到下方“详细信息 → 排气”调整孔直径/孔数。', { v: fmt(g.vr, 2) })}</div>` : ''}
+    ${!g.vr_ok ? `<div class="dc-hint-p1">⚠️ ${tr('排气面积比 {v} 倍不在企业标准 1.5~4 倍内；请调整排气孔直径（孔数自动重算）。', { v: fmt(g.vr, 2) })}</div>` : ''}
 
     <details class="dc-adv-detail">
       <summary>🔎 ${tr('详细信息')} <span class="chip">${tr('校核 · 建议 · 完整计算过程')}</span></summary>
@@ -603,7 +624,7 @@ function gatingSection(g, results = {}) {
           + `（${tr('当前')} ${fmt(g.vFinal, 2)}：${g.vState === 'high' ? tr('偏高，建议按目标速度优化') : g.vState === 'low' ? tr('偏低，可保留（不缩小面积）') : tr('在目标区间')}）`,
           g.vState !== 'high') : ''}
       </table>
-      ${rs?.isTrapezoid ? `<div class="field-hint" style="line-height:1.7">${runnerSectionNote()}</div>` : ''}
+      ${rs?.isTrapezoid ? `<div class="field-hint" style="line-height:1.7">${tr('梯形横浇道：目标总面积按条数均分得到单条目标面积；尺寸按梯形面积关系反算，并用最终显示尺寸回算校核。阻流位置/实际面积比按实际总截面积重算；未进行梯形流动仿真，不能把矩形流动校核视为梯形流动的等价验证。')}</div>` : ''}
       ${weightLedger}
       ${/* 建议条目由计算器内部按数值插值生成（中文模板）；显示层通过 trSug() 拆数值走 i18n，
            计算层与数值一字未改；未命中模板的条目原样显示。 */ ''}
@@ -617,6 +638,7 @@ function gatingSection(g, results = {}) {
       <details class="dc-advanced" style="margin-top:8px">
         <summary>📐 ${tr('详细计算过程')} <span class="chip">${tr('奥赞公式 · 企业口径 · 全部保留')}</span></summary>
         <table class="dc-table" style="margin-top:8px">${detailRows}</table>
+        <div class="field-hint">${tr('内浇道数量为整套浇注系统中所有铸件的内浇道数量合计。')}</div>
       </details>
       ${gatingEngineeringNotesHtml()}
     </details>
@@ -796,9 +818,9 @@ function moduleHtml(id, results, ctx = {}) {
  *  出品率与铁水重量页按 77.txt 从设计中心结果中剔除（计算仍执行，供报告/熔炼加料使用）；
  *  其余模块（若被外部注入结果）殿后） */
 const PAGE_ORDER = [
-  { key: 'page1', name: '① 铸件结构工艺性', icon: '📄' },
-  { key: 'riser', name: '② 冒口设计', icon: '🏗️' },
-  { key: 'gating', name: '③ 经典浇注系统', icon: '🌊' },
+  { key: 'page1', name: '① 铸件结构工艺性', shortName: '① 结构工艺性', icon: '📄' },
+  { key: 'riser', name: '② 冒口设计', shortName: '② 冒口设计', icon: '🏗️' },
+  { key: 'gating', name: '③ 浇注系统设计', shortName: '③ 浇注系统', icon: '🌊' },
 ];
 const EXTRA_ORDER = ['chill', 'sandbox', 'charge', 'shakeout'];
 
@@ -842,9 +864,13 @@ export function renderResultsCenter(container, results, opts = {}) {
 
   const navLabel = (key) => {
     const p = PAGE_ORDER.find(x => x.key === key);
-    if (p) return `${p.icon} ${tr(p.name)}`;
+    if (p) return {
+      full: `${p.icon} ${tr(p.name)}`,
+      short: `${p.icon} ${tr(p.shortName || p.name)}`,
+    };
     const c = CALC_MANIFEST.find(x => x.id === key);
-    return `${c?.icon || ''} ${tr(c?.name || key)}`;
+    const name = `${c?.icon || ''} ${tr(c?.name || key)}`;
+    return { full: name, short: name };
   };
 
   container.innerHTML = `
@@ -874,8 +900,13 @@ export function renderResultsCenter(container, results, opts = {}) {
     </div>` : ''}
 
     ${doneIds.length > 1 ? `
-    <div class="dc-result-nav" id="dc_resultNav">
-      ${doneIds.map(id => `<button class="dc-result-nav-btn ${id === active ? 'on' : ''}" data-nav="${id}">${navLabel(id)}</button>`).join('')}
+    <div class="dc-result-nav" id="dc_resultNav" role="tablist" aria-label="${tr('结果板块')}">
+      ${doneIds.map(id => {
+        const l = navLabel(id);
+        return `<button type="button" class="dc-result-nav-btn ${id === active ? 'on' : ''}" data-nav="${id}"
+          role="tab" aria-selected="${id === active ? 'true' : 'false'}" ${id === active ? 'aria-current="page"' : ''}>
+          <span class="dc-nav-full">${l.full}</span><span class="dc-nav-short">${l.short}</span></button>`;
+      }).join('')}
     </div>` : ''}
 
     <div id="dc_resultActive">${activeHtml}</div>
@@ -969,8 +1000,18 @@ export function renderResultsCenter(container, results, opts = {}) {
   });
   // 报告（19.txt 十二：只含选择模块 + 参数来源保留）
   container.querySelector('#dc_report')?.addEventListener('click', () => {
-    /* R6-S3.1（154.txt §八）：报告必须带结果有效性状态；状态由结果页同一来源传入。 */
-    const html = buildWorkflowReport(results, { status: opts.status });
-    saveFile(`工艺计算报告_${Date.now()}.html`, html);
+    /* R6-S3.1（154.txt §八）：报告必须带结果有效性状态；状态由结果页同一来源传入。
+       272：文件名优先 STL 原名；模型图可选，失败自动跳过。 */
+    const stlName = proj.getV('meta.stlSession')?.fileName || null;
+    const modelImage = (() => {
+      try { return opts.captureModelImage?.() || null; }
+      catch (e) { return null; }
+    })();
+    const html = buildWorkflowReport(results, {
+      status: opts.status,
+      fileName: stlName || undefined,
+      modelImage,
+    });
+    saveFile(reportFileName(stlName || 'CastingToolbox', '工艺设计报告'), html);
   });
 }

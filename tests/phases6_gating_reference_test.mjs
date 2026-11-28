@@ -3,7 +3,8 @@
 //
 // 契约：
 //   · A_run 是现有 runGating 的“全部横浇道目标总面积”；梯形按 A_run/n 均分。
-//   · 三种梯形：上底 a、下底 2a；标准 h=2a / 扁 h=a / 高 h=4a。
+//   · 264：高梯形 上底0.8A/下底A/高2A/目标1.8A²；扁梯形 上底1.8A/下底2A/高A/目标1.9A²；
+//          标准梯形保留 164 兼容几何。界面只显示实际 mm，不显示比例符号。
 //   · 数量必须为正整数；默认 1；数量变化必须改变尺寸，不能只多一个输入框。
 //   · 主结果只保留当前截面的几何；矩形路径完全保留。
 // ============================================================
@@ -23,19 +24,25 @@ const up2 = (v) => Math.ceil(v * 100 - 1e-9) / 100;
 
 export const tests = [
   {
-    name: 'R8-T1 三种梯形：a 向上取整 0.01mm，上底/下底/高/面积自洽',
+    name: 'R8-T1 三种梯形：显示尺寸取整后几何自洽，实际面积不小于目标',
     fn: () => {
       const A = 1200;
-      for (const [kind, areaFactor, hFactor] of [['standard', 3, 2], ['flat', 1.5, 1], ['tall', 6, 4]]) {
+      const cases = [
+        ['standard', 3, 1, 2, 2],
+        ['flat', 1.9, 1.8, 2, 1],
+        ['tall', 1.8, 0.8, 1, 2],
+      ];
+      const round2 = (v) => Math.round(v * 100) / 100;
+      for (const [kind, areaFactor, tf, bf, hf] of cases) {
         const r = calcTrapezoidRunner({ area: A, kind, count: 1 });
         assert(r.ok, `${kind} 应成功`);
         const a = up2(Math.sqrt(A / areaFactor));
-        near(r.a, a, 1e-12, `${kind} a 应为向上取整后的显示值`);
-        near(r.top, a, 1e-12, `${kind} 上底`);
-        near(r.bottom, 2 * a, 1e-12, `${kind} 下底`);
-        near(r.height, hFactor * a, 1e-12, `${kind} 高`);
-        near(r.checkArea, areaFactor * a * a, 1e-9, `${kind} 面积必须由显示尺寸回算`);
-        assert(r.actualTotal >= A - 1e-9, `${kind} 向上取整后实际面积不得小于目标`);
+        assert(r.a >= a - 1e-12, `${kind} 比例基准不得小于按目标面积反算的理论值`);
+        near(r.top, round2(tf * r.a), 1e-12, `${kind} 上底必须由比例基准与显示取整得到`);
+        near(r.bottom, round2(bf * r.a), 1e-12, `${kind} 下底必须由比例基准与显示取整得到`);
+        near(r.height, round2(hf * r.a), 1e-12, `${kind} 高必须由比例基准与显示取整得到`);
+        near(r.checkArea, (r.top + r.bottom) * r.height / 2, 1e-12, `${kind} 面积必须由显示尺寸回算`);
+        assert(r.actualTotal >= A - 1e-9, `${kind} 取整修正后实际面积不得小于目标`);
       }
     },
   },
@@ -47,7 +54,7 @@ export const tests = [
       assert(r.ok && r.count === n, '有效数量应成功');
       near(r.areaEachTarget, A / n, 1e-12, '单条目标面积应为 A_run / n');
       const a = up2(Math.sqrt((A / n) / TRAPEZOID_TYPES.flat.areaFactor));
-      near(r.a, a, 1e-12, 'a 必须按单条目标面积反算（不能拿 A_run 再反算）');
+      assert(r.a >= a - 1e-12, '比例基准必须按单条目标面积反算（不能拿 A_run 再反算）');
       near(r.actualTotal, r.actualEach * n, 1e-9, '总实际面积 = 单条实际 × 数量');
       assert(r.actualTotal >= A - 1e-9, '总实际面积不得小于目标');
       assert(r.actualTotal < A * 1.02, '面积余量应主要来自 0.01mm 取整，不能异常放大');
@@ -94,7 +101,7 @@ export const tests = [
       assert(!rv.includes('renderTrapezoidCard') && !gv.includes('renderTrapezoidCard'), '旧梯形参考卡调用应移除');
       assert(mod.includes('calcTrapezoidRunner({ area: g.A_run') && mod.includes('areaEachTarget = A / rawCount'),
         '梯形公式与数量分配应集中在共享模块');
-      assert(mod.includes('const bottom = 2 * a') && mod.includes('spec.hFactor * a'), '梯形几何定义应集中在共享模块');
+      assert(mod.includes('spec.topFactor * base') && mod.includes('spec.bottomFactor * base') && mod.includes('spec.hFactor * base'), '梯形几何定义应集中在共享模块');
     },
   },
   {
@@ -106,8 +113,8 @@ export const tests = [
       assert(/Fg\s*=\s*gt\s*\*\s*L_g\s*\*\s*gc/.test(g), '核心应把 gc 作为总数量直接计算内浇口面积');
       assert(!/gc\s*\*\s*cav|cav\s*\*\s*gc/.test(g), '不得未经确认把 gc 乘以型腔数');
       for (const s of [rv, gv]) {
-        assert(s.includes('内浇口总数（整模，全部铸件合计）'), '页面必须显示整模总数量口径');
-        assert(s.includes('内浇口总数为整套浇注系统中所有铸件的内浇口数量合计。'), '页面必须说明整模合计含义');
+        assert(s.includes('内浇道数量（整模合计）'), '页面必须显示整模总数量口径');
+        assert(s.includes('内浇道数量为整套浇注系统中所有铸件的内浇道数量合计。'), '页面必须说明整模合计含义');
       }
     },
   },

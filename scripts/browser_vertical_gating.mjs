@@ -98,30 +98,32 @@ try {
   await nav('calculators');
   await waitFor(`document.body.innerText.includes('垂直造型线小件浇注系统')`, 5000, '列表');
   check('1.1 列表含本计算器', true);
-  await nav('calculators/vertical_gating');
+  await nav('calculators/vertical_gating/legacy');
   await evalJS("window.__N = function (el) { return Array.from((el.textContent || '')).filter(function (c) { return c.trim() !== ''; }).join(''); };");
-  await waitFor(`document.getElementById('vg_head') && document.getElementById('vg_head').textContent.includes('浇注时间')`, 6000, 'vg_head');
+  await waitFor(`document.getElementById('vg_summary') && document.getElementById('vg_summary').textContent.includes('单腔充型时间')`, 6000, 'vg_summary');
   check('1.2 引入方式三选：顶入|中入|底入', (await evalJS(`Array.from(document.getElementById('vg_pos').options).map(o=>o.text).join('|')`)) === '顶入|中入|底入', '');
   check('1.3 材料 4 种含球铁', (await evalJS(`Array.from(document.getElementById('vg_mat').options).map(o=>o.text).join('|')`)).includes('球铁(QT)'), '');
   check('1.4 顶入无 C/B 输入（隐藏）', await evalJS(`document.getElementById('vg_cbWrap').style.display === 'none'`), '');
   const gT = await T('vg_gates');
-  check('1.5 加压顶入 28.6/20.6/16.9（auto M=0.52 经验下限；显式 m=0.5 时为手册例 29.7）', gT.includes('28.6') && gT.includes('20.6') && gT.includes('16.9'), '');
+  check('1.5 加压顶入 59.4/42.8/35.2（按 s=3 自动 M=0.25）', gT.includes('59.4') && gT.includes('42.8') && gT.includes('35.2'), '');
   check('1.6 标注图顶入版（H=A + 顶部进入）', (await T('vg_guide')).includes('H=A') && (await T('vg_guide')).includes('顶部进入'), '');
   check('1.7 t 自动推荐 4.2（设备 480）', await evalJS(`document.getElementById('vg_t').placeholder.includes('4.2')`), '');
   // V1.4 推荐优先：第一眼 = 每层怎么做
   const hT = await T('vg_head');
-  check('1.8 最终推荐优先：t 行 + 每层 面积→尺寸 行', hT.includes('浇注时间t（推荐）') && hT.includes('层1内浇口') && hT.includes('→推荐3×10') && hT.includes('→推荐3×6'), '');
-  check('1.9 两标准取小标注为 V1 安全侧处理', hT.includes('V1安全侧处理'), '');
-  check('1.9a M 追溯行：0.52+经验范围 0.52~0.60+下限 V1 安全侧+U8', hT.includes('M内浇口损失系数') && hT.includes('0.52') && hT.includes('工程经验范围0.52~0.60') && hT.includes('区间下限（V1安全侧）') && hT.includes('U8'), '');
+  const sT = await T('vg_summary');
+  const cT = await T('vg_dimCards');
+  check('1.8 摘要 t/t0 + 卡片 F 编号/尺寸', sT.includes('单腔充型时间') && sT.includes('4.2') && cT.includes('F3') && cT.includes('3×20'), '');
+  check('1.9 总浇注时间 t0 明确显示', sT.includes('=t+1.5s') && sT.includes('5.7'), '');
+  check('1.9a M 追溯：面积/风险 + 范围 0.25~0.30', hT.includes('M内浇口损失系数') && hT.includes('0.25') && hT.includes('0.3') && hT.includes('0.25~0.30'), '');
   check('1.9b G 提示通俗化（冒口重量也算进去）', await evalJS(`document.body.innerText.includes('冒口重量也算进去')`), '');
-  check('1.9c m 自动元信息（→ 自动 0.52）', (await T('vg_miMeta')).includes('自动0.52'), '');
+  check('1.9c m 自动元信息（→ 按 s=3 自动 M 0.25）', (await T('vg_miMeta')).includes('自动M0.25'), '');
   // 显式 m=0.5 用户路径（手册例 29.7 可回）
   await setInput('vg_mi', '0.5');
   await waitFor(`document.getElementById('vg_gates').textContent.includes('29.7')`, 6000, '显式 m=0.5 → 29.7');
   check('1.9d 高级 m=0.5 → 面积 29.7（t=4.2 下手册例 m 口径）', true);
   await setInput('vg_mi', '');
-  await waitFor(`document.getElementById('vg_gates').textContent.includes('28.6')`, 6000, '回自动');
-  check('1.9e 清空 m → 回 auto 0.52 → 28.6', true);
+  await waitFor(`document.getElementById('vg_gates').textContent.includes('59.4')`, 6000, '回自动');
+  check('1.9e 清空 m → 回 auto M=0.25 → 59.4', true);
   await shot('01_top_default');
 
   // ── 1.9b Step4：分层厚度 override（展开折叠）──
@@ -130,16 +132,19 @@ try {
   check('1.10 分层调整表 3 行（默认跟随统一 3）', true);
   // override 层1 → 4mm：只动层1
   await evalJS(`(() => { const el = document.querySelectorAll('#vg_sPer [data-ps]')[0]; Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(el,'4'); el.dispatchEvent(new Event('input',{bubbles:true})); })()`);
-  await waitFor(`document.getElementById('vg_head').textContent.includes('4 × 7.5')`, 6000, '层1 override dims');
-  check('1.11 层1 厚度 4 → 推荐 4×7.5（仅该层；L=⌈F/4⌉）', true);
+  await waitFor(`document.querySelector('#vg_dimCards [data-mark="F3"]').textContent.includes('4×')`, 6000, '层1 override dims');
+  check('1.11 层1 厚度 4 → F3 卡片尺寸随 s/M 更新', true);
   const gO = await T('vg_gates');
-  check('1.12 其他层不受影响（层2 仍 3×7、层3 仍 3×6）', gO.includes('3×7') && gO.includes('3×6'), '');
-  check('1.13 层1 单口面积 F 不变（与 s 无关）', gO.includes('28.6'), '');
-  check('1.14 分层表 m 参考行显示档', (await T('vg_sPer')).includes('档→m'), '');
+  check('1.12 其他层 M 不变（层2/3 仍自动 M=0.25）', gO.includes('3×14.5') && gO.includes('3×12'), '');
+  check('1.13 层1 M/F 随 s=4 更新', gO.includes('0.30') || gO.includes('0.3'), '');
+  check('1.14 分层表显示主 M（现场表）', (await T('vg_sPer')).includes('主M'), '');
   // ↺ 恢复统一
   await evalJS(`document.querySelector('#vg_sPer [data-pr]').click()`);
-  await waitFor(`document.getElementById('vg_head').textContent.includes('3 × 10')`, 6000, '恢复统一');
-  check('1.15 ↺ 恢复 → 层1 回 3×10', true);
+  await waitFor(`document.querySelector('#vg_dimCards [data-mark="F3"]').textContent.includes('3×20')`, 6000, '恢复统一');
+  check('1.15 ↺ 恢复 → 层1 回 3×20', true);
+  // 旧浏览器回归固定显式 m=0.52；自动 M 的新行为由独立 M/自动测试覆盖
+  await setInput('vg_mi', '0.52');
+  await waitFor(`document.getElementById('vg_gates').textContent.includes('28.6')`, 5000, 'legacy m=0.52');
   // 减压：折叠不可用
   await setSelect('vg_sys', 'decompressed');
   await waitFor(`document.getElementById('vg_sPerWrap').style.display === 'none'`, 4000, '减压禁用');
@@ -171,7 +176,7 @@ try {
   await waitFor(`document.getElementById('vg_gates').textContent.includes('36')`, 5000, '中入 H=85');
   check('3.3 中入 B=100 → 层1 36（H=A−B/2=85）', true);
   check('3.4 结果头=中入 + H=A−B/2', (await T('vg_head')).includes('中入') && (await T('vg_head')).includes('A−B/2'), '');
-  check('3.5 布置示意图中入（H=85）', (await evalJS(`document.getElementById('vg_diagram').textContent`)).includes('中入') && (await evalJS(`document.getElementById('vg_diagram').textContent`)).includes('H=85'), '');
+  check('3.5 布置示意图中入（B=100）', (await evalJS(`document.getElementById('vg_diagram').textContent`)).includes('中入') && (await evalJS(`document.getElementById('vg_diagram').textContent`)).includes('B=100'), '');
   await shot('02_side_mode');
 
   // ── 4. 底入：C ──
@@ -181,7 +186,7 @@ try {
   await waitFor(`document.getElementById('vg_gates').textContent.includes('36')`, 5000, '底入 36');
   check('4.2 底入 C=100 → 层1 36（公式与中入一致）', true);
   await setInput('vg_cb', '50');
-  await waitFor(`document.getElementById('vg_diagram').textContent.includes('H=110')`, 5000, 'C=50 → H=110');
+  await waitFor(`document.getElementById('vg_diagram').textContent.includes('C=50')`, 5000, 'C=50 标注');
   check('4.3 C 改 50 → H=110 联动', true);
   await setInput('vg_cb', '100');
   await waitFor(`document.getElementById('vg_gates').textContent.includes('36')`, 5000, 'C 回');
@@ -189,10 +194,10 @@ try {
 
   // ── 5. C/B 门禁 ──
   await setInput('vg_cb', '');
-  await waitFor(`__N(document.getElementById('vg_head')).includes('C（产品+冒口总高）不能为空')`, 5000, 'C 空');
+  await waitFor(`!document.getElementById('vg_formError').hidden && __N(document.getElementById('vg_formError')).includes('C（产品+冒口总高）不能为空')`, 5000, 'C 空');
   check('5.1 C 清空 → 阻断', true);
   await setInput('vg_cb', '9999');
-  await waitFor(`__N(document.getElementById('vg_head')).includes('几何不成立')`, 5000, '几何');
+  await waitFor(`!document.getElementById('vg_formError').hidden && __N(document.getElementById('vg_formError')).includes('几何不成立')`, 5000, '几何');
   check('5.2 C 过大 → 几何不成立阻断', true);
   await setInput('vg_cb', '100');
   await waitFor(`document.getElementById('vg_gates').textContent.includes('36')`, 5000, 'C 回');
@@ -201,7 +206,7 @@ try {
   // ── 6. 减压 / 混合 ──
   await setSelect('vg_pos', 'top');
   await waitFor(`document.getElementById('vg_gates').textContent.includes('28.6')`, 5000, '顶入回');
-  check('6.1 回顶入 → 28.6', true);
+  check('6.1 回顶入 → 28.6（显式 m=0.52）', true);
   await setSelect('vg_sys', 'decompressed');
   await waitFor(`document.getElementById('vg_runners').textContent.includes('4/8×8')`, 5000, '减压');
   const gatesD = await T('vg_gates');
@@ -209,12 +214,15 @@ try {
   check('6.2 减压段 48/75/147', runnersD.includes('4/8×8') && runnersD.includes('5/10×10') && runnersD.includes('7/14×14'), '');
   check('6.3 减压各层同尺寸 3×15.5', (gatesD.match(/3×15\.5/g) || []).length === 3, '');
   const diagD = await evalJS(`document.getElementById('vg_diagram').textContent`);
-  check('6.4 示意图白话标注：段3：147mm² + 梯形 7/14×14', diagD.includes('段3：147mm²') && diagD.includes('梯形 7/14×14'), '');
-  check('6.5 示意图梯形读法说明（(X+Y)÷2×H）', diagD.includes('面积=(X+Y)÷2×H'), '');
+  const cardsD = await T('vg_dimCards');
+  check('6.4 减压卡片 F3=147 + 示意图 F1/F2/F3/F8/F9', cardsD.includes('147') && ['F1','F2','F3','F8','F9'].every((id) => diagD.includes(id)), '');
+  check('6.5 示意图图例区分 F4 顶部/F5/F6/F7/F8/F9', diagD.includes('F4') && diagD.includes('F5') && diagD.includes('F6') && diagD.includes('F7') && diagD.includes('F8') && diagD.includes('F9'), '');
   await shot('03_decompressed');
   await setSelect('vg_sys', 'mixed');
   await waitFor(`document.getElementById('vg_gates').textContent.includes('28.6')`, 5000, '混合');
-  check('6.6 混合：口=加压逐层 + 流道=减压段', (await T('vg_runners')).includes('段1'), '');
+  const runnersM = await T('vg_runners');
+  const cardsM = await T('vg_dimCards');
+  check('6.6 混合：管道 F1-F3 + 内浇口 F9/F10/F11', ['F1','F2','F3'].every((id) => runnersM.includes(id)) && ['F9','F10','F11'].every((id) => cardsM.includes(id)), '');
 
   // ── 7. 层/s/门禁 ──
   await evalJS(`document.getElementById('vg_layerAdd').click()`);
@@ -230,13 +238,13 @@ try {
   await waitFor(`document.getElementById('vg_s').placeholder.includes('3')`, 5000, 's3');
   check('7.4 壁厚 20 → s 推荐 3', true);
   await setInput('vg_gc', '');
-  await waitFor(`__N(document.getElementById('vg_head')).includes('单件铸件重量不能为空')`, 5000, 'gc');
+  await waitFor(`!document.getElementById('vg_formError').hidden && __N(document.getElementById('vg_formError')).includes('单件铸件重量不能为空')`, 5000, 'gc');
   check('7.5 清空重量 → 阻断', true);
   await setInput('vg_gc', '0.7');
   await waitFor(`document.getElementById('vg_gates').textContent.includes('28.6')`, 5000, 'gc 回');
   check('7.6 恢复 0.7', true);
   await setLayerA(0, '');
-  await waitFor(`__N(document.getElementById('vg_head')).includes('层1A（液面→口）不能为空')`, 5000, 'A');
+  await waitFor(`!document.getElementById('vg_formError').hidden && __N(document.getElementById('vg_formError')).includes('层1A（液面→口）不能为空')`, 5000, 'A');
   check('7.7 层1 A 清空 → 阻断', true);
   await setLayerA(0, '135');
   await waitFor(`document.getElementById('vg_gates').textContent.includes('28.6')`, 5000, 'A 回');

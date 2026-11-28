@@ -1,6 +1,6 @@
 // ============================================================
 // PHASE 16-A 测试（17.txt 十五 L：V3 正确接入 Design Center）
-// 验证 v3ViewAdapter：字段映射（peakModulus→mc、regionVolume→regionVolumeCm3、
+// 验证 v3ViewAdapter：字段映射（designModulus→mc、peakModulus 保留检测、regionVolume→regionVolumeCm3、
 //   position→x/y/z）、V2 消费兼容字段完整性、空结果/状态透传、采样 WARNING。
 // 纯引擎层测试（Node，不依赖 DOM）；designCenter 调用点替换由字段契约保证。
 // ============================================================
@@ -51,12 +51,12 @@ export const tests = [
       if (r.status !== HS_STATUS.OK) throw new Error(`期望 OK，实际 ${r.status}`);
       if (r.hotspots.length < 1) throw new Error('t01 应检出 ≥1 热结');
       const h = r.hotspots[0];
-      // 与原始 V3 结果逐字段对照（peakModulus→mc、regionVolume→cm³、position→x/y/z）
+      // 与原始 V3 结果逐字段对照（designModulus→mc、regionVolume→cm³、position→x/y/z）
       const raw0 = raw.hotspots[0];
-      if (h.mc !== raw0.peakModulus) throw new Error(`mc=${h.mc} ≠ peakModulus=${raw0.peakModulus}`);
+      if (h.mc !== raw0.designModulus) throw new Error(`mc=${h.mc} ≠ designModulus=${raw0.designModulus}`);
+      if (h.peaks[0].score !== h.mc) throw new Error('peaks[0].score ≠ design mc');
       if (h.regionVolumeCm3 !== +(raw0.regionVolume / 1000).toFixed(2)) throw new Error(`regionVolumeCm3=${h.regionVolumeCm3} ≠ ${raw0.regionVolume / 1000}`);
       if (h.x !== raw0.position[0] || h.y !== raw0.position[1] || h.z !== raw0.position[2]) throw new Error('x/y/z ≠ position');
-      if (h.peaks[0].score !== h.mc) throw new Error('peaks[0].score ≠ mc');
       if (h.id !== 1) throw new Error(`主热结 id 应为 1，实际 ${h.id}`);
       if (h.confidence < 0 || h.confidence > 1) throw new Error(`confidence 越界 ${h.confidence}`);
       assertViewShape(h);
@@ -72,12 +72,14 @@ export const tests = [
       if (r.status !== HS_STATUS.OK) throw new Error(`期望 OK，实际 ${r.status}`);
       if (r.hotspots.length < 2) throw new Error(`t05 应检出 ≥2 热结，实际 ${r.hotspots.length}`);
       r.hotspots.forEach(assertViewShape);
-      // 按 mc 降序（V3 输出已排序，Adapter 保序）
-      for (let i = 1; i < r.hotspots.length; i++) {
-        if (r.hotspots[i].mc > r.hotspots[i - 1].mc) throw new Error('热结未按 M 降序');
+      // 检测排序仍按 peakModulus；adapter 保序，mc 为设计值（C+floor）不改变排序
+      const raw = analyzeHotspotsV3(mesh, buildMesh(mesh).geometry, {});
+      for (let i = 1; i < raw.hotspots.length; i++) {
+        if (raw.hotspots[i].peakModulus > raw.hotspots[i - 1].peakModulus) throw new Error('引擎热结未按 peakModulus 降序');
       }
       r.hotspots.forEach((h, i) => {
         if (h.id !== i + 1) throw new Error(`id 应连续 1-based，第 ${i} 个 id=${h.id}`);
+        if (h.mc !== raw.hotspots[i].designModulus) throw new Error(`H${h.id} mc ≠ designModulus`);
       });
     },
   },

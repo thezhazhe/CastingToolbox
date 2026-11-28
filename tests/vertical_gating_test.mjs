@@ -9,7 +9,7 @@ import {
   runVerticalGating, recommendedPourTime, secArea, gateVelocityMs, flowVelocityMs, expIngateM,
   runnerAFromArea, trapezoidArea, runnerStd, gateDims, pourB,
   G_MM_S2, VG_MATERIALS, M_INGATE, M_RUNNER, S_DEFAULT_MM, normTime,
-  recommendIngateS, gateLossMFromRatio, headFromPosition,
+  recommendIngateS, gateLossMFromRatio, headFromPosition, speedGrade, findAutoIngateS,
 } from '../calcs/verticalGating.js';
 
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
@@ -185,25 +185,30 @@ export const tests = [
   },
 
   {
-    name: 'V1.1-6 布置示意图纯函数：加压含 层/流道选型/H 真值；减压含段标注与节流徽章；非法返回空',
+    name: 'V1.1-6 结构示意图纯函数：三种系统 F 编号、结构标记、非法输入',
     fn: () => {
       const p = runVerticalGating({ ...BASE, system: 'pressurized' });
       const d = runVerticalGating({ ...BASE, system: 'decompressed' });
-      const lay = [{ a: 135 }, { a: 260 }, { a: 385 }];
+      const m = runVerticalGating({ ...BASE, system: 'mixed' });
+      const lay = [{ a: 135, n: 2 }, { a: 260, n: 2 }, { a: 385, n: 2 }];
       const svgP = verticalDiagramSvg({ res: p, layers: lay, mode: 'top' });
-      assert(svgP.includes('顶入') && svgP.includes('层 1') && svgP.includes('H=135'), '加压图含层/H 标注');
-      assert(svgP.includes('梯形 7.5/15×15') && svgP.includes('169mm²'), '加压图含流道选型白话标注');
-      assert(svgP.includes('★节流(口)'), '加压节流徽章在口');
+      assert(svgP.includes('顶入') && svgP.includes('层 1') && svgP.includes('n=2'), '加压图含层/n 标注');
+      assert(svgP.includes('data-mark="F4"') && svgP.includes('data-mark="F5"'), '加压 F4/F5');
+      assert(svgP.includes('data-mark="F3"') && svgP.includes('data-mark="F2"') && svgP.includes('data-mark="F1"'), '加压 F1/F2/F3');
+      assert(!svgP.includes('data-mark="F8"') && !svgP.includes('data-mark="F9"'), '加压无 F8/F9');
       const svgD = verticalDiagramSvg({ res: d, layers: lay, mode: 'top' });
-      assert(svgD.includes('段1') && svgD.includes('段3') && svgD.includes('★节流(段入口)'), '减压段/节流标注');
-      // 底入全局模式：H=A−C/2 标注与 C 语义
+      assert(svgD.includes('data-mark="F1"') && svgD.includes('data-mark="F2"') && svgD.includes('data-mark="F3"'), '减压 F1/F2/F3');
+      assert(svgD.includes('data-mark="F4-TOP"') && svgD.includes('data-mark="F8"') && svgD.includes('data-mark="F9"'), '减压 F4/F8/F9');
+      assert(svgD.includes('data-mark="F5"') && svgD.includes('data-mark="F6"') && svgD.includes('data-mark="F7"'), '减压 F5/F6/F7');
+      const svgM = verticalDiagramSvg({ res: m, layers: lay, mode: 'top' });
+      assert(svgM.includes('data-mark="F11"') && svgM.includes('data-mark="F10"') && svgM.includes('data-mark="F9"'), '混合 F9/F10/F11');
+      // 底入/中入参数仍进入示意图
       const svgB = verticalDiagramSvg({ res: p, layers: lay, mode: 'bottom', C: 100 });
-      assert(svgB.includes('底入') && svgB.includes('H=85') && svgB.includes('C=100'), '底入/H=A−C/2/C 标注');
-      // 中入（V1.3）：H=A−B/2、B 标注、口在块中部
+      assert(svgB.includes('底入') && svgB.includes('C=100'), '底入/C 标注');
       const svgS = verticalDiagramSvg({ res: p, layers: lay, mode: 'side', B: 100 });
-      assert(svgS.includes('中入') && svgS.includes('H=85') && svgS.includes('B=100') && svgS.includes('H = A − B/2'), '中入/B/H 标注');
-      // 梯形白话读法说明行（小白向）
-      assert(svgB.includes('面积=(X+Y)÷2×H'), '梯形读法说明');
+      assert(svgS.includes('中入') && svgS.includes('B=100'), '中入/B 标注');
+      assert(svgP.includes('viewBox="-24 0 1048 '), '结构图 viewBox 留白');
+      assert(svgP.includes('F1/F2/F3 = 顶/中/底层内浇口'), '加压图例');
       assert(verticalDiagramSvg({ res: { ok: false, error: 'x' }, layers: lay }) === '', '非法 res 返回空');
       assert(verticalDiagramSvg({ res: p, layers: [] }) === '', '无层返回空');
     },
@@ -211,17 +216,17 @@ export const tests = [
 
   // ═══════════ PHASE 70.1：M 工程经验接入（国外现场经验 ENGINEERING_REFERENCE）═══════════
   {
-    name: '70.1-1 M 经验区间映射与边界（任务 §十 9 值 + 边界规则）',
+    name: '70.1-1 内浇口厚度 s→M 经验区间映射与边界（2/3/4/5/6/7/8/9/10/12/13）',
     fn: () => {
-      const want = [[2, 0.25], [3, 0.25], [4, 0.30], [5, 0.38], [6, 0.38], [7, 0.45], [8, 0.45], [9, 0.52], [10, 0.52], [12, 0.52], [15, 0.52], [30, 0.52]];
-      for (const [w, lo] of want) {
-        const m = expIngateM(w);
-        assert(m && m.lo === lo, `wall ${w} → 下限 ${m && m.lo}（期望 ${lo}）`);
+      const want = [[2, 0.25], [3, 0.25], [4, 0.30], [5, 0.38], [6, 0.38], [7, 0.45], [8, 0.45], [9, 0.52], [10, 0.52], [12, 0.52], [13, 0.52], [30, 0.52]];
+      for (const [th, lo] of want) {
+        const m = expIngateM(th);
+        assert(m && m.lo === lo, `s ${th} → 下限 ${m && m.lo}（期望 ${lo}）`);
       }
       // 区间端点（lo 保守）
       assert(expIngateM(5).hi === 0.45 && expIngateM(3).hi === 0.30 && expIngateM(9).hi === 0.60, '区间 hi');
-      assert(expIngateM(30).over12 === true && expIngateM(5).over12 === false, '>12 标记（U8）');
-      assert(expIngateM(0) === null && expIngateM(-1) === null && expIngateM(NaN) === null, '非法壁厚 null');
+      assert(expIngateM(13).over12 === true && expIngateM(12).over12 === false, '>12 标记（U8）');
+      assert(expIngateM(0) === null && expIngateM(-1) === null && expIngateM(NaN) === null, '非法厚度 null');
     },
   },
   {
@@ -235,28 +240,29 @@ export const tests = [
     },
   },
   {
-    name: '70.1-3 auto m：壁厚 20 → 0.52（经验 >12 保守档，U8）；mInfo 标记来源与区间；显式 m 标记 user',
+    name: '70.1-3 auto m：按内浇口厚度 s 选择；s=3→0.25，s=8→0.45；mInfo 标记来源与区间；显式 m 为 user',
     fn: () => {
-      const auto = runVerticalGating({ ...BASE, wallMm: 20, mIngate: undefined, system: 'pressurized' });
-      assert(auto.ok && Math.abs(auto.mInfo.used - 0.52) < 1e-9, `auto m=${auto.mInfo && auto.mInfo.used}`);
-      assert(auto.mInfo.src === 'exp-safe-low' && auto.mInfo.srcLabel.includes('工程经验'), '来源=经验下限');
-      assert(auto.mInfo.exp.lo === 0.52 && auto.mInfo.exp.hi === 0.60 && auto.mInfo.exp.over12 === true, '区间/U8 标记');
-      const wall8 = runVerticalGating({ ...BASE, wallMm: 8, mIngate: undefined, system: 'pressurized' });
-      assert(Math.abs(wall8.mInfo.used - 0.45) < 1e-9, '壁厚 8 → 0.45');
+      const auto = runVerticalGating({ ...BASE, wallMm: 20, sIngate: 3, mIngate: undefined, system: 'pressurized' });
+      assert(auto.ok && Math.abs(auto.mInfo.used - 0.25) < 1e-9, `auto m=${auto.mInfo && auto.mInfo.used}`);
+      assert(auto.mInfo.src === 'exp-safe-low' && auto.mInfo.srcLabel.includes('内浇口厚度'), '来源=内浇口厚度经验下限');
+      assert(auto.mInfo.exp.lo === 0.25 && auto.mInfo.exp.hi === 0.30 && auto.mInfo.exp.over12 === false, '区间标记');
+      const s8 = runVerticalGating({ ...BASE, sIngate: 8, mIngate: undefined, system: 'pressurized' });
+      assert(Math.abs(s8.mInfo.used - 0.45) < 1e-9, 's=8 → 0.45');
       const usr = runVerticalGating({ ...BASE, mIngate: 0.5, system: 'pressurized' });
       assert(usr.mInfo.src === 'user', '显式 m → user');
     },
   },
   {
-    name: '70.1-4 M 依据铸件壁厚而非内浇口厚度：override 层厚不改变 auto m / F（任务 §六 重点检查）',
+    name: '70.1-4 逐层 sPerLayer 分别选 M：Fsingle/Flevel/F4 逐层联动；显式全局 M 覆盖',
     fn: () => {
-      const a = runVerticalGating({ ...BASE, wallMm: 8, mIngate: undefined, system: 'pressurized', sPerLayer: [4, 5, 3] });
-      const b = runVerticalGating({ ...BASE, wallMm: 8, mIngate: undefined, system: 'pressurized' });
-      assert(Math.abs(a.mInfo.used - b.mInfo.used) < 1e-9, 'override 不改 M（M 依据壁厚）');
-      a.gates.forEach((g, i) => near(g.Fsingle, b.gates[i].Fsingle, 1e-9, `层${i + 1} F 不变`));
-      // 手册例显式 m=0.5 复现链不受 auto 影响
-      const ex = runVerticalGating({ ...BASE, mIngate: 0.5, system: 'pressurized' });
-      near(ex.gates[0].Fsingle, 31.2, 0.05, '手册例复现保持');
+      const a = runVerticalGating({ ...BASE, mIngate: undefined, system: 'pressurized', sPerLayer: [4, 5, 3] });
+      assert(a.ok, a.error);
+      assert(a.gates[0].mUsed === 0.30 && a.gates[1].mUsed === 0.38 && a.gates[2].mUsed === 0.25, '逐层 M 正确');
+      assert(a.gates[0].Fsingle > a.gates[2].Fsingle, '同 H 下 M 大→面积小');
+      assert(a.mInfo.perLayer[0].used === 0.30 && a.mInfo.perLayer[2].used === 0.25, 'mInfo perLayer');
+      const b = runVerticalGating({ ...BASE, mIngate: 0.5, system: 'pressurized', sPerLayer: [4, 5, 3] });
+      assert(b.gates.every((g) => g.mUsed === 0.5), '全局手动 M 覆盖逐层');
+      near(b.gates[0].Fsingle, 31.2, 0.05, '手动 m=0.5 手册例保持');
     },
   },
 
@@ -301,6 +307,94 @@ export const tests = [
       assert(!runVerticalGating({ ...BASE, system: 'pressurized', sPerLayer: [3, 3] }).ok, '长度不符非法');
       const dec = runVerticalGating({ ...BASE, system: 'decompressed', sPerLayer: [9, 9, 9] });
       assert(dec.ok && dec.gates.every((g) => g.dims.s === 3), '减压忽略 sPerLayer（手册同尺寸）');
+    },
+  },
+
+  {
+    name: 'M12 减压式不使用 gate M：改 m 不改变内浇口流量速度；混合式 gate 仍使用 M',
+    fn: () => {
+      const d1 = runVerticalGating({ ...BASE, system: 'decompressed', mIngate: 0.25 });
+      const d2 = runVerticalGating({ ...BASE, system: 'decompressed', mIngate: 0.6 });
+      assert(d1.ok && d2.ok, 'decomp ok');
+      near(d1.gates[0].vMs, d2.gates[0].vMs, 1e-12, '减压口速不受 gate M 影响');
+      const x1 = runVerticalGating({ ...BASE, system: 'mixed', mIngate: 0.25 });
+      const x2 = runVerticalGating({ ...BASE, system: 'mixed', mIngate: 0.6 });
+      assert(x1.gates[0].vMs !== x2.gates[0].vMs, '混合 gate 速度随 M 改变');
+      assert(x1.runnerSegs.map((s) => s.Fstd).join('/') === x2.runnerSegs.map((s) => s.Fstd).join('/'), '混合管道不随 gate M 改变');
+    },
+  },
+  {
+    name: 'AUTO-1 速度分级边界：r=1.00/1.25/1.26/1.49/1.50',
+    fn: () => {
+      assert(speedGrade(0.4, 0.4) === 'normal', '1.00 normal');
+      assert(speedGrade(0.5, 0.4) === 'acceptable', '1.25 acceptable');
+      assert(speedGrade(0.504, 0.4) === 'light', '>1.25 light');
+      assert(speedGrade(0.596, 0.4) === 'light', '<1.50 light');
+      assert(speedGrade(0.6, 0.4) === 'severe', '1.50 severe');
+    },
+  },
+  {
+    name: 'AUTO-2 加压候选搜索：面积取 M 下限、速度风险取上限；s=10 严重超速 → s=4.5',
+    fn: () => {
+      const r = findAutoIngateS({ k: 1036, Gc: 0.7, t: 4, H: 500, limit: 1.0, sCurrent: 10 });
+      assert(r.ok, JSON.stringify(r));
+      assert(r.s === 4.5 && r.m === 0.30 && r.mRisk === 0.38 && r.vMs <= 1.25,
+        `s=${r.s} m=${r.m} mRisk=${r.mRisk} v=${r.vMs}`);
+    },
+  },
+  {
+    name: 'AUTO-3 自动 M：面积用下限、速度风险用上限；手动 M 两值相同',
+    fn: () => {
+      const auto = runVerticalGating({ ...BASE, mIngate: undefined, system: 'pressurized' });
+      assert(auto.gates.every((g) => g.mUsed === 0.25 && g.mRiskUsed === 0.30), 'auto s=3 → 0.25/0.30');
+      assert(auto.gates.every((g) => g.vRiskMs > g.vMs), '风险速度 > 设计速度');
+      const manual = runVerticalGating({ ...BASE, mIngate: 0.5, system: 'pressurized' });
+      assert(manual.gates.every((g) => g.mUsed === 0.5 && g.mRiskUsed === 0.5 && Math.abs(g.vRiskMs - g.vMs) < 1e-12), '手动 M 单值');
+    },
+  },
+  {
+    name: 'AUTO-5 M 分档相邻边界：3/5/7/9/12 及两侧不跳档',
+    fn: () => {
+      const cases = [[3, 0.25], [3.01, 0.30], [4.99, 0.30], [5, 0.38], [6.99, 0.38], [7, 0.45], [7.01, 0.45], [8.99, 0.45], [9, 0.52], [12, 0.52], [12.01, 0.52]];
+      for (const [sv, want] of cases) assert(expIngateM(sv).lo === want, `s=${sv} → ${expIngateM(sv).lo}（期望 ${want}）`);
+    },
+  },
+  {
+    name: 'AUTO-6 速度风险用 M 上限：设计速度分级与风险分级分离',
+    fn: () => {
+      const auto = runVerticalGating({ ...BASE, system: 'pressurized', H: [1280], n: [2], mIngate: undefined });
+      assert(auto.gates[0].vRiskMs > auto.gates[0].vMs, '风险速度应高于设计速度');
+      assert(speedGrade(auto.gates[0].vMs, 1) === 'light', '设计速度按 M 下限为轻微');
+      assert(auto.gates[0].speedGrade === 'severe', '分级应按 M 上限为严重');
+      const manual = runVerticalGating({ ...BASE, system: 'pressurized', H: [1280], n: [2], mIngate: 0.30 });
+      assert(Math.abs(manual.gates[0].vRiskMs - manual.gates[0].vMs) < 1e-12, '手动 M 单值');
+    },
+  },
+  {
+    name: 'AUTO-7 逐层 n：加压 F4、减压分段/F8/F9、混合管道联动；单腔 Fsingle 不变',
+    fn: () => {
+      const n2 = [2, 2, 2], n4 = [4, 4, 4];
+      const p2 = runVerticalGating({ ...BASE, system: 'pressurized', n: n2 });
+      const p4 = runVerticalGating({ ...BASE, system: 'pressurized', n: n4 });
+      assert(p4.summary.F4.area > p2.summary.F4.area, '加压 F4 随 n 增加');
+      p2.gates.forEach((g, i) => near(p4.gates[i].Fsingle, g.Fsingle, 1e-9, '单腔 Fsingle 不随 n'));
+      const d2 = runVerticalGating({ ...BASE, system: 'decompressed', n: n2 });
+      const d4 = runVerticalGating({ ...BASE, system: 'decompressed', n: n4 });
+      assert(d4.runnerSegs[0].Fstd > d2.runnerSegs[0].Fstd, '减压分段随 n');
+      assert(d4.summary.F9.area >= d2.summary.F9.area, '减压 F9 随 n');
+      const m2 = runVerticalGating({ ...BASE, system: 'mixed', n: n2 });
+      const m4 = runVerticalGating({ ...BASE, system: 'mixed', n: n4 });
+      assert(m4.runnerSegs[0].Fstd > m2.runnerSegs[0].Fstd, '混合管道随 n');
+      m2.gates.forEach((g, i) => near(m4.gates[i].Fsingle, g.Fsingle, 1e-9, '混合单腔 Fsingle 不随 n'));
+    },
+  },
+  {
+    name: 'AUTO-4 减压 F9>F8 约束提示：不作无依据阈值，只报现有面积关系',
+    fn: () => {
+      const r = runVerticalGating({ ...BASE, system: 'decompressed', H: [135, 260, 500], sIngate: 100 });
+      assert(r.ok, r.error);
+      assert(r.summary.F9.area > r.horiz.F8std, '测试用例应 F9>F8');
+      assert(r.constraints.some((c) => c.id === 'F9>F8' && c.level === 'warn'), '应有 F9>F8 警告');
     },
   },
 
@@ -414,6 +508,22 @@ export const tests = [
       const st = r.runnerSegs.map((s) => s.Fstd).join('/');
       assert(st === '48/75/147', `减压段 ${st}`);
       assert(r.horiz && r.horiz.F8std === 75, '横流道同减压');
+    },
+  },
+  {
+    name: 'M11 混合式继承减压式顶部流道提示（A2）：仅文本透传，不生成 F5 数值',
+    fn: () => {
+      const d = runVerticalGating({ ...BASE, system: 'decompressed' });
+      const m = runVerticalGating({ ...BASE, system: 'mixed' });
+      assert(d.ok && m.ok, 'both ok');
+      assert(m.basis.recommendations.length === d.basis.recommendations.length, '混合 recommendations 数量=减压');
+      assert(m.basis.recommendations.length > 0, '混合 recommendations 不为空');
+      assert(m.basis.recommendations.some((x) => x.text.includes('顶部连接段')), '混合保留顶部连接段提示');
+      assert(m.basis.recommendations.some((x) => x.text.includes('U7')), '混合保留 U7 未实现提示');
+      assert(!m.basis.recommendations.some((x) => x.text.includes('F5')), '混合提示不包含伪造 F5 数值');
+      // 数据透传不能改变主结果
+      near(m.gates[0].Fsingle, runVerticalGating({ ...BASE, system: 'pressurized' }).gates[0].Fsingle, 1e-9, '混合口仍同加压');
+      assert(m.runnerSegs.map((s) => s.Fstd).join('/') === d.runnerSegs.map((s) => s.Fstd).join('/'), '混合段仍同减压');
     },
   },
   {
@@ -638,6 +748,20 @@ export const tests = [
       assert(np.basis.unresolved.length === 9, '不加压式 9 条（引擎保留）');
       assert(r.basis.formulas.some((f) => f.key === 'F' && f.src.includes('6.9.2')), 'F 公式出处');
       assert(r.process.length >= 2, '过程链');
+    },
+  },
+  {
+    name: 'A6 客户可见文案不使用“铁水”（本工具同时支持铝/铜）',
+    fn: () => {
+      const src = readFileSync(new URL('../js/views/verticalGatingView.js', import.meta.url), 'utf8');
+      assert(!src.includes('铁水'), 'verticalGatingView 仍含“铁水”');
+    },
+  },
+  {
+    name: 'A6 引擎客户可见错误使用“出品率”',
+    fn: () => {
+      const r = runVerticalGating({ ...BASE, yieldRate: 0, system: 'pressurized' });
+      assert(!r.ok && r.error.includes('出品率') && !r.error.includes('产出率'), `旧术语：${r.error}`);
     },
   },
 ];

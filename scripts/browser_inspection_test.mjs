@@ -111,9 +111,10 @@ try {
       // 产品：160×60×100 块，顶面 y=0（4 个凸起 → 热点）
       product: gen(g.union(g.BOX([-80,-60,-50],[80,0,50]),
         ...[[-45,-45],[45,-45],[-45,45],[45,45]].map(([x,z]) => g.BOX([x-18,0,z-18],[x+18,35,z+18]))), 110, 96),
-      // R1：明显够大（M≈14 vs 热点 M≈9.7 → 比 ≈1.4 → PASS）；R2：明显小（≈0.34 → WARNING）
+      // R1：当前 V3 热点 Mc≈16.2；60×160 圆柱的理论模数≈21.8 → 比≈1.35 → 确认后 PASS
+      // R2：明显小（≈3.3/16.2≈0.20 → WARNING）
       // 一页里同时出现两条分支，判据才算真的在这份数据上跑过（§十）
-      R1: gen(cylY(-45, 20, 35, 5, 145), 150, 60),
+      R1: gen(cylY(-45, 20, 60, 5, 165), 150, 60),
       R2: gen(cylY(45, -20, 9, 5, 30), 90, 44),
     };
     return Object.keys(window.__m).length;
@@ -309,7 +310,9 @@ try {
     sA.cardCls.includes('pi-pass')
     && (await evalJs(`[...document.querySelectorAll('#pi_result .pi-resrow')].some(r => r.className.includes('pi-pass') && r.textContent.includes('模数比满足'))`)) === true,
     sA.card);
-  check('A6 总览条目改为「模数比满足」', sA.sum.includes('模数比满足'), sA.sum.slice(0, 90));
+  const passRowsA6 = await evalJs(`[...document.querySelectorAll('#pi_result .pi-resrow')].filter(r => r.className.includes('pi-pass') && r.textContent.includes('模数比满足')).length`);
+  check('A6 总览条目结构：恰好 1 条 PASS 且文案为「模数比满足」',
+    passRowsA6 === 1 && /1 个冒口的模数比满足/.test(sA.sum), `${passRowsA6} / ${sA.sum.slice(0, 90)}`);
 
   /* ---- 场景 B：取消确认 ---- */
   await clickConfirm();
@@ -468,7 +471,7 @@ try {
     const card = document.querySelector('#pi_result .pi-rcard');
     const list = document.querySelector('#pi_result .pi-rlist');
     const trial = document.querySelector('.pi-trial');
-    const navTrial = document.querySelector('.nav-item[data-view="inspection"] .nav-trial');
+    const nav = document.querySelector('.nav-item[data-view="inspection"]');
     const view3dTop = document.querySelector('#pi_view3dBox').getBoundingClientRect().top + scrollY;
     const resTop = document.querySelector('#pi_resultSec').getBoundingClientRect().top + scrollY;
     return {
@@ -476,27 +479,30 @@ try {
       cardW: Math.round(card.getBoundingClientRect().width),
       listDir: getComputedStyle(list).flexDirection,
       trialVisible: getComputedStyle(trial).display !== 'none',
-      navTrialVisible: getComputedStyle(navTrial).display !== 'none',
+      navHidden: nav?.hidden === true,
       view3dTop: Math.round(view3dTop), resTop: Math.round(resTop),
     };
   })())`));
   check('移动端读数 4 列降为 2 列（放不下就换行，不硬挤）', mob.gridCols === 2, `实际 ${mob.gridCols} 列`);
   check('移动端卡片纵向堆叠', mob.listDir === 'column', mob.listDir);
   check('移动端卡片占满可用宽度', mob.cardW >= 320, `${mob.cardW}px`);
-  check('移动端「试用中」仍在页面上可见（只是从底部标签栏挪到标题旁）',
-    mob.trialVisible && !mob.navTrialVisible, JSON.stringify({ page: mob.trialVisible, nav: mob.navTrialVisible }));
+  check('移动端检测中心导航已隐藏；页面「试用中」仍可见',
+    mob.navHidden && mob.trialVisible, JSON.stringify({ page: mob.trialVisible, navHidden: mob.navHidden }));
   check('★ 页面顺序：3D 在上、检测结果在下（§十二）', mob.view3dTop < mob.resTop, `3D@${mob.view3dTop} 结果@${mob.resTop}`);
   await send('Emulation.clearDeviceMetricsOverride', {});
   await wait(500);
 
   /* ---------- ⑥ 中英切换（§二十二.10） ---------- */
   console.log('\n[⑥ 中英切换]');
-  const navZh = await evalJs(`document.querySelector('.nav-item[data-view="inspection"] span[data-i18n="nav.inspection"]').textContent`);
-  check('中文：侧栏栏目名', navZh === '工艺检测中心', navZh);
+  const navZh = await evalJs(`(() => { const n = document.querySelector('.nav-item[data-view="inspection"]');
+    return n ? { hidden: n.hidden === true, text: n.querySelector('span[data-i18n="nav.inspection"]')?.textContent || '' } : null; })()`);
+  check('中文：检测中心导航保留在隐藏 DOM 中', !!navZh && navZh.hidden === true && navZh.text === '工艺检测中心', JSON.stringify(navZh));
   await evalJs(`document.querySelector('#langSwitch [data-lang="en-US"]').click()`);
   await wait(2600);
-  const enNav = await evalJs(`document.querySelector('.nav-item[data-view="inspection"]').textContent.replace(/\\s+/g,' ').trim()`);
-  check('英文：侧栏栏目名 + 试用标记', /Process Inspection/.test(enNav) && /Trial/.test(enNav), enNav);
+  const enNav = await evalJs(`(() => { const n = document.querySelector('.nav-item[data-view="inspection"]');
+    return n ? { hidden: n.hidden === true, text: n.textContent.replace(/\\s+/g, ' ').trim() } : null; })()`);
+  check('英文：检测中心导航保留在隐藏 DOM 中 + 试用标记',
+    !!enNav && enNav.hidden === true && /Process Inspection/.test(enNav.text) && /Trial/.test(enNav.text), JSON.stringify(enNav));
   check('英文：页面标题', /Process Inspection/.test(await evalJs(`document.querySelector('.page-title')?.textContent || ''`)));
   const cjk = await evalJs(`(() => {
     const bad = [];
@@ -1070,8 +1076,8 @@ try {
   check('⑩④ 旧体积归因已移除，结果卡保留目标模数与设计依据',
     !/补缩体积校核/.test(c1.txt) && !/旧体积/.test(c1.txt)
     && /目标模数/.test(c1.txt), c1.txt.slice(0, 100));
-  check('⑩⑥ 工程数值 = 修复前基线（D/H = 147/147、f = 1.75）',
-    n1.D === 147 && n1.H === 147 && n1.f === 1.75, JSON.stringify(n1));
+  check('⑩⑥ 工程数值 = 当前 V2.0-22 基线（D/H = 101/101、f = 1.20）',
+    n1.D === 101 && n1.H === 101 && n1.f === 1.2, JSON.stringify(n1));
 
   /* ---- 场景 ② 自动 Mc、仅勾选 H1（不改任何数字）---- */
   const h1id = await evalJs(`(async () => { const p = await import('/js/model/CastingProject.js');

@@ -214,14 +214,17 @@ try {
 
   /* ---------- 4 · 报告与结果页一致 ---------- */
   console.log('\n【报告】状态 / RH / 三段 / 整模账目');
-  await evalJs(`(() => { window.__rep = ''; const orig = URL.createObjectURL;
+  await evalJs(`(() => { window.__rep = ''; window.__repName = ''; const orig = URL.createObjectURL;
     URL.createObjectURL = (b) => { try { b.text().then(t => { window.__rep = t; }); } catch (e) {} return orig(b); };
+    const origClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () { window.__repName = this.download || ''; return origClick.call(this); };
     return true; })()`);
   await evalJs(`document.querySelector('#dc_report')?.click()`);
   const rep = await poll(`window.__rep && window.__rep.length > 1200 ? window.__rep : ''`, 15000, 300);
   const repText = String(rep || '');
+  const repName = await evalJs(`window.__repName || ''`);
   check('报告含结果有效性状态（与结果页同一来源）',
-    repText.includes('0. 结果有效性') && repText.includes('当前结果有效'), repText.slice(0, 80));
+    repText.includes('0. 报告摘要') && repText.includes('当前结果有效'), repText.slice(0, 80));
   check('报告含 RH / 直横内三段 / 整模重量账目，且不再展示推算的实际出品率',
     repText.includes('RH（冒口顶面高出铸件顶面）') && repText.includes('直浇道 S') && repText.includes('横浇道 R')
     && repText.includes('内浇道 G') && repText.includes('整模重量口径与出品率')
@@ -232,6 +235,10 @@ try {
     `page=${gValue}｜num=${gNum}`);
   check('报告无 undefined / NaN / 旧的多腔错误出品率',
     !/undefined|NaN/.test(repText) && !repText.includes('32.5%'), '');
+  check('报告文件名使用 STL 原名 + 报告类型 + 时间',
+    /^cube50_工艺设计报告_\d{8}_\d{6}(_\d+)?\.html$/.test(repName), repName);
+  check('模型图若存在则必须是页眉自包含 data URL（无空图/外链）',
+    !/<figure class="rpt-head-figure"/.test(repText) || /<figure class="rpt-head-figure"><img src="data:image\//.test(repText), '');
 
   /* ---------- 5 · 球形只展示一个尺寸自由度 ---------- */
   console.log('\n【球形】尺寸字段');
@@ -303,7 +310,7 @@ try {
     return { title: document.querySelector('#dc_resultActive .dc-sec-title')?.textContent || '', risk: risk.replace(/\\s+/g, ' ').trim(), hasZhRisk: /旧体积模型参考不足|RH 未指定/.test(risk) };
   })()`);
   check('英文界面结果标题与风险条已翻译（无残留中文风险文案）',
-    enUi.title.includes('Classic Gating System Design') && !enUi.hasZhRisk, JSON.stringify(enUi).slice(0, 220));
+    enUi.title.includes('Gating System Design') && !enUi.hasZhRisk, JSON.stringify(enUi).slice(0, 220));
   await evalJs(`document.querySelector('[data-lang="zh-CN"]')?.click()`); await wait(600);
 
   /* ---------- 9 · 390px 无横向溢出 ---------- */

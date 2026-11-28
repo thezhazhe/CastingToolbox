@@ -118,6 +118,7 @@ export class ModelView3D {
 
       this.hotspots = [];        // 热结数据（居中坐标）
       this.markerMeshes = [];    // marker group 列表（拾取用）
+      this.hotspotsVisible = true; // 只控制 hsGroup 显示；不代表数据存在/计算状态
       this.selectedHs = -1;
       this.onSelectHotspot = null;   // 选中回调(idx)；-1 = 取消选中
 
@@ -364,6 +365,15 @@ export class ModelView3D {
       this.hsGroup.add(g);
       this.markerMeshes.push(g);
     });
+    /* 重新生成 marker 后沿用用户当前的显示开关状态；隐藏不是删除。 */
+    this.hsGroup.visible = this.hotspotsVisible !== false;
+    this._needsRender = true;
+  }
+
+  /** 只控制热节 marker 显示/隐藏；不删数据、不重建、不触发分析。 */
+  setHotspotsVisible(visible) {
+    this.hotspotsVisible = !!visible;
+    if (this.hsGroup) this.hsGroup.visible = this.hotspotsVisible;
     this._needsRender = true;
   }
 
@@ -428,6 +438,9 @@ export class ModelView3D {
 
   /** 3D 内点击拾取热结 marker（Raycaster） */
   pick(e) {
+    /* Raycaster 不按 visible 过滤，隐藏的 hsGroup 仍可能命中；
+       隐藏状态必须直接跳过，避免“看不见但能选中”。产品网格拾取走 pickMesh，互不影响。 */
+    if (!this.hsGroup?.visible || this.hotspotsVisible === false) return;
     const rect = this.container.getBoundingClientRect();
     const ndc = new THREE.Vector2(
       ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
@@ -639,6 +652,146 @@ export class ModelView3D {
       else { m.material.wireframe = false; m.material.transparent = false; m.material.opacity = 1; }
     });
     this._needsRender = true;
+  }
+
+  /**
+   * 272：报告用模型图（可选能力）。
+   * 只复用现有 renderer/scene/camera 的显示能力，不建第二套渲染系统：
+   *   · 用**克隆相机**按等轴测方向渲染，当前相机/controls 完全不动；
+   *   · 临时隐藏热节标记/坐标轴/流道叠加，并把网格材质临时改为实体；
+   *   · 立即取 canvas data URL，再在 finally 中逐项恢复材质/可见性并重画当前视图；
+   *   · 任一环节失败返回 null（报告自动跳过图片，不影响报告生成）。
+   * @returns {string|null} data:image/... 或 null
+   */
+  captureReportImage() {
+    if (this._disposed || !this.renderer || !this.camera || !this.scene || !this.bounds) return null;
+    if (!this.meshGroup?.children?.length) return null;
+    const canvas = this.renderer.domElement;
+    if (!canvas) return null;
+
+    const saved = [];
+    let savedHs, savedAxes, savedFlow, savedBg;
+    let savedSize = null, savedPixelRatio = null;
+    let isoCam = null;
+    try {
+      savedHs = this.hsGroup?.visible;
+      savedAxes = this._axes?.visible;
+      savedFlow = this.flowGroup?.visible;
+      savedBg = this.scene.background;
+      if (this.hsGroup) this.hsGroup.visible = false;
+      if (this._axes) this._axes.visible = false;
+      if (this.flowGroup) this.flowGroup.visible = false;
+      // 报告小图使用浅色底：只在本方法内临时切换，finally 恢复。
+      this.scene.background = new THREE.Color(0xf8fafc);
+
+      const meshColor = VIEW_THEME[this._theme]?.mesh ?? 0x9fb4d4;
+      for (const m of this.meshGroup.children) {
+        const mat = m?.material;
+        if (!mat) continue;
+        saved.push({
+          mat,
+          color: mat.color?.getHex?.() ?? null,
+          emissive: mat.emissive?.getHex?.() ?? null,
+          wireframe: mat.wireframe,
+          transparent: mat.transparent,
+          opacity: mat.opacity,
+          depthWrite: mat.depthWrite,
+        });
+        if (mat.color) mat.color.setHex(meshColor);
+        if (mat.emissive) mat.emissive.setHex(0x000000);
+        mat.wireframe = false;
+        mat.transparent = false;
+        mat.opacity = 1;
+        mat.depthWrite = true;
+        mat.needsUpdate = true;
+      }
+
+      // 自动取景：以**零件主体**（meshGroup）的世界包围盒为准，
+      // 不含坐标轴/热节标记/流道辅助线；按包围盒 8 个角点在等轴测相机平面上的
+      // 投影求最小距离，而不是用包围球（扁平件用球会留下过多空白）。
+      const box = new THREE.Box3().setFromObject(this.meshGroup);
+      const center = box.isEmpty() ? new THREE.Vector3(0, 0, 0) : box.getCenter(new THREE.Vector3());
+      const sphere = box.isEmpty() ? null : box.getBoundingSphere(new THREE.Sphere());
+      const radius = Math.max(sphere?.radius || (this.bounds.diagonal || 200) / 2, 1e-6);
+      isoCam = this.camera.clone();
+      // 报告小图固定输出 1200×900。结果页里 3D 容器可能已隐藏（canvas 宽高为 0），
+      // 因此临时调整同一个 renderer 的绘制缓冲，截完在 finally 复原；不新建 renderer。
+      const outW = 1200, outH = 900;
+      const aspect = outW / outH;
+      const fovV = THREE.MathUtils.degToRad(isoCam.fov || 40);
+      const fovH = 2 * Math.atan(Math.tan(fovV / 2) * aspect);
+      const tanV = Math.max(Math.tan(fovV / 2), 1e-6);
+      const tanH = Math.max(Math.tan(fovH / 2), 1e-6);
+      const dir = new THREE.Vector3(1, 1, 1).normalize();   // 等轴测
+      let dist = 0;
+      if (!box.isEmpty()) {
+        const forward = dir.clone().negate();
+        const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+        const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+        const v = new THREE.Vector3();
+        for (const x of [box.min.x, box.max.x]) {
+          for (const y of [box.min.y, box.max.y]) {
+            for (const z of [box.min.z, box.max.z]) {
+              v.set(x, y, z).sub(center);
+              const depth = v.dot(dir);
+              // 投影到相机平面的横向/纵向半宽，求完整入镜所需距离。
+              dist = Math.max(
+                dist,
+                Math.abs(v.dot(right)) / tanH + depth,
+                Math.abs(v.dot(up)) / tanV + depth,
+              );
+            }
+          }
+        }
+      }
+      if (!(dist > 0)) {
+        const fitFov = Math.min(fovV, fovH);
+        dist = radius / Math.max(Math.sin(fitFov / 2), 1e-6);
+      }
+      // 10~15% 四周留白：距离乘 1.15；包围盒投影保证完整入镜。
+      dist *= 1.15;
+      isoCam.position.copy(center).addScaledVector(dir, dist);
+      isoCam.near = Math.max(0.1, dist - radius * 1.5);
+      isoCam.far = Math.max(isoCam.near + 1, dist + radius * 1.5);
+      isoCam.aspect = aspect;
+      isoCam.lookAt(center);
+      isoCam.updateProjectionMatrix();
+      savedSize = this.renderer.getSize(new THREE.Vector2());
+      savedPixelRatio = this.renderer.getPixelRatio();
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(outW, outH, false);
+      this.renderer.render(this.scene, isoCam);
+      const url = canvas.toDataURL('image/jpeg', 0.86);
+      if (typeof url !== 'string' || !url.startsWith('data:image/')) return null;
+      // 单张图控制在约 2.4MB 以内；超限宁可不出图，避免报告文件失控。
+      return url.length <= 2_400_000 ? url : null;
+    } catch (e) {
+      console.warn('报告模型图生成失败，已跳过:', e);
+      return null;
+    } finally {
+      for (const it of saved) {
+        try {
+          if (it.color != null) it.mat.color.setHex(it.color);
+          if (it.emissive != null) it.mat.emissive.setHex(it.emissive);
+          it.mat.wireframe = it.wireframe;
+          it.mat.transparent = it.transparent;
+          it.mat.opacity = it.opacity;
+          it.mat.depthWrite = it.depthWrite;
+          it.mat.needsUpdate = true;
+        } catch (e) { /* 单个材质恢复失败不阻断 */ }
+      }
+      if (this.hsGroup) this.hsGroup.visible = savedHs;
+      if (this._axes) this._axes.visible = savedAxes;
+      if (this.flowGroup) this.flowGroup.visible = savedFlow;
+      this.scene.background = savedBg;
+      try {
+        if (savedSize && savedPixelRatio != null) {
+          this.renderer.setPixelRatio(savedPixelRatio);
+          this.renderer.setSize(savedSize.x, savedSize.y, false);
+        }
+        if (!this._disposed) this.renderer.render(this.scene, this.camera);
+      } catch (e) { /* 恢复画面失败不阻断报告 */ }
+    }
   }
 
   /**

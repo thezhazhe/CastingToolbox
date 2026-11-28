@@ -62,7 +62,7 @@ STL
 | Platform | How | Notes |
 |---|---|---|
 | **Windows** | Portable single-file `CastingToolbox.exe` (Node SEA) | No installation, no admin rights; double-click to start and the browser opens |
-| **Android** | Sideload APK | Self-contained; all data and calculations stay on the phone |
+| **Android** | Modern browser | No APK in this release; the current web UI runs locally in a modern Android browser |
 | **Web / source** | Plain static files + a local Node server (`start.bat` / `node serve.js`) | Any modern browser; no build step required |
 
 ## Engineering Philosophy
@@ -85,9 +85,9 @@ Please read this before using the numbers in production:
 
 ## Installation
 
-**Windows (portable)** — download `CastingToolbox-v2.0.0-win64.zip`, unzip anywhere, run `CastingToolbox.exe`. The browser opens automatically. To stop the server, close its console window.
+**Windows (portable)** — download `CastingToolbox-v2.1.0-win64.zip`, unzip anywhere, run `CastingToolbox.exe`. The browser opens automatically. To stop the server, close its console window.
 
-**Android (APK)** — V2.0.0 is not distributed as an Android APK. The last published APK is v1.0.0 and does not include the V2.0 UI and features; the current web UI can be used in a modern Android browser.
+**Android (APK)** — V2.1.0 is not distributed as an Android APK. The last published APK is v1.0.0 and does not include the V2.x UI and features; the current web UI can be used in a modern Android browser.
 
 **Source / development** — requires Node.js 18+:
 
@@ -173,7 +173,7 @@ STL
 | 平台 | 形式 | 说明 |
 |---|---|---|
 | **Windows** | 便携版单文件 `CastingToolbox.exe`（Node SEA） | 免安装、免管理员权限；双击启动并自动打开浏览器 |
-| **Android** | 侧载 APK | 自带全部数据，计算与数据都留在手机上 |
+| **Android** | 现代浏览器 | 本版不提供 APK；当前网页版可在现代 Android 浏览器中本地运行 |
 | **Web / 源码** | 静态文件 + 本地 Node 服务器（`start.bat` / `node serve.js`） | 任意现代浏览器，无需构建 |
 
 ## 工程理念
@@ -196,9 +196,9 @@ Casting Toolbox 的定位是**工程辅助工具**，不是专业 CAE 仿真软�
 
 ## 安装
 
-**Windows（便携版）**——下载 `CastingToolbox-v2.0.0-win64.zip`，解压到任意目录，双击 `CastingToolbox.exe`，浏览器会自动打开。关闭它弹出的控制台窗口即停止服务。
+**Windows（便携版）**——下载 `CastingToolbox-v2.1.0-win64.zip`，解压到任意目录，双击 `CastingToolbox.exe`，浏览器会自动打开。关闭它弹出的控制台窗口即停止服务。
 
-**Android（APK）**——V2.0.0 本次不发布 Android APK；最后一个 APK 为 v1.0.0，不包含 V2.0 界面与功能。当前网页版可在现代 Android 浏览器中使用。
+**Android（APK）**——V2.1.0 本次不发布 Android APK；最后一个 APK 为 v1.0.0，不包含 V2.x 界面与功能。当前网页版可在现代 Android 浏览器中使用。
 
 **源码 / 开发**——需要 Node.js 18+：
 

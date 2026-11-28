@@ -6,7 +6,7 @@
 //   T2 区域恢复：厚大结构区域体积 ≥ regionMinVolumeMm3（原始 V/A 区域生长）
 //   T3 warning 语义：有热结时 resolution 文案区分"主体薄"与"热结可用"
 //   T4 均匀件零回归：cube/plate/cyl/tube 保持 NO_HOTSPOT（d 上限校准承重墙）
-//   T5 关键真实 STL 热结数量零回归（ALHR4510 5 / ALR2510v1_1 2 / HR4012 5）
+//   T5 关键真实 STL 热结数量零回归（ALHR4510 2 / ALR2510v1_1 2 / HR4012 5）
 //   T6 warning 无热结路径：保持"仅供参考"（不误放宽）
 // 用法: node tests/runner.mjs（自动发现）或 node tests/phase24_test.mjs
 // ============================================================
@@ -84,7 +84,8 @@ export const tests = [
   {
     name: 'T5 关键真实 STL 热结数量零回归',
     fn: () => {
-      const cases = [['ALHR4510塑料模具v2-2.1.stl', 5], ['ALR2510塑料模具v1_1.stl', 2], ['HR4012塑料模具v4最早大板.stl', 5]];
+      // 2026-11-28 经 276 三维几何复核：旧值 5 是 PHASE24 算法快照，不是独立工程真值。
+      const cases = [['ALHR4510塑料模具v2-2.1.stl', 2], ['ALR2510塑料模具v1_1.stl', 2], ['HR4012塑料模具v4最早大板.stl', 5]];
       for (const [name, expect] of cases) {
         const { v3 } = runReal(name);
         assert(v3.hotspots.length === expect, `${name} 热结数应=${expect}，实际 ${v3.hotspots.length}`);

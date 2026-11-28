@@ -74,8 +74,8 @@ try {
     navItems: Array.from(document.querySelectorAll('.nav-item')).filter(n => !n.hidden).length,
     navInspection: (function () {
       var n = document.querySelector('.nav-item[data-view="inspection"]');
-      if (!n || n.hidden) return null;
-      return n.querySelector('span[data-i18n="nav.inspection"]').textContent + '|' + n.querySelector('.nav-trial').textContent;
+      if (!n) return null;
+      return { hidden: n.hidden === true, text: n.textContent.replace(/\\s+/g, ' ').trim() };
     })(),
     toolCards: document.querySelectorAll('.tool-card').length,
     search: !!document.getElementById('globalSearch'),
@@ -88,11 +88,11 @@ try {
   const shell = JSON.parse(r.result.value);
   console.log('\n[Shell]');
   check('页面标题', shell.title.includes('Casting Toolbox'), shell.title);
-  // PHASE 93（93.txt §四）：工艺检测中心成为独立第五栏目 → 可见导航 4 → 5。
-  //   这是**结构性变更**（导航真的多了一项），不是为了让测试通过而放宽断言。
-  //   同时断言新增的那一项确实存在且带「试用中」标记，避免只改数字不认内容。
-  check('侧边栏 5 个导航（首页/计算器/设计中心/检测中心/支持）', shell.navItems === 5, String(shell.navItems));
-  check('导航含「工艺检测中心 [试用中]」', shell.navInspection === '工艺检测中心|试用中', String(shell.navInspection));
+  // PHASE189-B：工艺检测中心入口对普通用户隐藏；DOM/i18n/试用标记/路由保留。
+  //   可见导航 5 → 4，但必须证明隐藏项仍在 DOM 中，而不是被删除或只改数字。
+  check('侧边栏 4 个可见导航（检测中心已隐藏）', shell.navItems === 4, String(shell.navItems));
+  check('检测中心导航 DOM 保留但 hidden', !!shell.navInspection && shell.navInspection.hidden === true
+    && /工艺检测中心/.test(shell.navInspection.text), JSON.stringify(shell.navInspection));
   check('首页渲染（大搜索框）', shell.homeHero && shell.homeSearch);
   check('首页导航高亮', shell.homeNavActive);
   check('首页常用工具 15 个（6 类分组）', shell.toolCards === 15, String(shell.toolCards));

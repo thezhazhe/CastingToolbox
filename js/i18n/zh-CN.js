@@ -49,6 +49,16 @@ export default {
   'topbar.aboutTitle': '关于与许可',
   'topbar.feedback': '反馈',
   'topbar.feedbackTitle': '查看源码 / 反馈',
+  'topbar.guide': '使用指南',
+  'topbar.guideTitle': '使用指南：按当前页面查看功能说明',
+  'guide.kicker': '使用指南 · 当前页面情境',
+  'guide.topicList': '指南目录',
+  'guide.inputs': '输入 / 准备',
+  'guide.steps': '操作步骤',
+  'guide.results': '结果怎么读',
+  'guide.notes': '注意事项与边界',
+  'guide.footer': '指南只说明当前功能；计算结果以对应页面和实际工艺复核为准。',
+  'feedback.title': '💬 反馈与建议',
   'lang.zh': '中文',
   'lang.en': 'English',
   'lang.switchTitle': '界面语言 / UI Language',
@@ -146,24 +156,23 @@ export default {
   'dc.steps': '设计步骤',   // V2.0-P1-01 D3：左栏步骤卡标题
 
   /* ---- 弹窗正文（较长，用 data-i18n-html 整体替换；中英各自完整文本，单一来源） ---- */
-  'feedback.body': `<p>👋 你好，谢谢你在使用 <b>Casting Toolbox</b>。</p>
-      <p>这个工具箱<b>完全开源、永久免费</b>，靠大家的力量一点点长大。如果你在使用中<b>发现了 bug、数据错误，或希望新增什么功能</b>，欢迎把问题整理成几句话，发邮件告诉我：</p>
-      <p class="donate-strong" style="font-size:.95rem">📮 320451242@QQ.COM</p>
-      <p>（最好附上：你用的工具 / 输入了什么 / 期望得到什么 / 实际得到什么，越具体越好修。）</p>
-      <p>每一条反馈我都会认真看。你的一个提醒，可能就帮了成千上万的同行少走一次弯路。</p>
-      <p>再次谢谢你，愿咱们的铸造行业越走越亮 🌟</p>`,
+  'feedback.body': `<p>👋 你好，谢谢你在使用 <b>Casting Toolbox</b>。这个工具箱完全开源、永久免费。</p>
+      <p>如果你发现 bug、数据错误，或希望新增功能，欢迎通过以下任一方式反馈：</p>
+      <p><b>GitHub Issues：</b><a href="https://github.com/thezhazhe/CastingToolbox/issues" target="_blank" rel="noopener noreferrer">github.com/thezhazhe/CastingToolbox/issues</a><br>
+         <b>邮箱：</b><a href="mailto:320451242@QQ.COM">320451242@QQ.COM</a></p>
+      <p>请尽量附上：使用的工具或页面 / 输入了什么 / 期望得到什么 / 实际得到什么；有截图、报错文本或可复现步骤更好。请勿上传含保密信息的模型或数据，除非已获授权。</p>
+      <p>本工具不会自动上传模型、计算结果或本地文件；反馈只通过你手动选择的 GitHub 或邮箱发送。</p>
+      <p>每一条反馈我都会认真看。再次谢谢你，愿咱们的铸造行业越走越亮 🌟</p>`,
   'about.title': '📄 关于 Casting Toolbox',
   'about.body': `<p>🧑‍💻 <b>作者：</b>感谢每一天的生活<br>
-         📮 <b>联系：</b>320451242@QQ.COM<br>
-         🏷️ <b>版本：</b>v2.0.0 · 完全离线 · 数据全部在本地，不上传任何服务器</p>
-      <p>💚 <b>免费与开源：</b>本工具<b>完全开源（MIT 许可）、永久免费</b>，源码公开、可供学习研究。</p>
-      <p>🚫 <b>请尊重作者的劳动：</b><br>
-         · 任何使用、复制或分发时，必须保留本版权声明与作者署名，不得删除、遮挡、修改；<br>
-         · 禁止将本工具或其修改版本<b>打包进商业产品、商业软件或收费服务</b>进行转售牟利；<br>
-         · 工厂 / 个人用于自身内部的生产与工艺设计，完全允许。</p>
-      <p>⚠️ <b>免责声明：</b>本工具按"现状"提供，作者不对其正确性或任何使用后果承担责任。推荐结果请结合本厂工艺复核。</p>
-      <p>☕ 如果它对你有一点用，欢迎在「支持与资源」里打赏支持；发现 bug 或数据问题，欢迎发邮件反馈。<br>
-         <span style="color:var(--primary)">愿咱们的铸造行业，越走越亮 🌟</span></p>`,
+         📮 <b>联系：</b>320451242@QQ.COM · THEZHAZHE@gmail.com<br>
+         🏷️ <b>版本：</b>v2.1.0 · 完全离线 · 数据全部在本地，不上传任何服务器</p>
+      <p><b>Casting Toolbox</b> 是完全开源、免费的轻量化铸造工程辅助工具，面向铸造工艺设计和现场工程计算。它位于 Excel 和专业铸造仿真软件之间：提供日常计算、STL 几何辅助分析和可追溯的工程参考，不替代 CAE 或完整工艺设计。</p>
+      <p><b>主要功能：</b>15 个计算器（浇注系统、冒口、冷铁、开箱、收缩、加工余量、公差、结构工艺性、配料、出品率等）；工艺设计中心（STL → 几何/热结 → 冒口/浇注 → 结果）；172 条带出处与可信度标记的知识卡。</p>
+      <p><b>使用边界：</b>结果是工程辅助参考；不同功能适用条件不同。材料、铸型、浇注、孕育、设备和生产数据仍需工程师确认，投产前请做首件/试浇验证。</p>
+      <p><b>项目与许可：</b><a href="https://github.com/thezhazhe/CastingToolbox" target="_blank" rel="noopener noreferrer">GitHub 项目</a> · <a href="https://github.com/thezhazhe/CastingToolbox/releases" target="_blank" rel="noopener noreferrer">Releases</a> · <b>MIT 许可</b>（见 LICENSE）。使用、修改、分发请保留版权与作者署名；作者请求：禁止将本工具或其修改版直接打包进商业收费产品转售牟利。工厂/个人内部生产使用允许。</p>
+      <p><b>反馈：</b><a href="https://github.com/thezhazhe/CastingToolbox/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> · 320451242@QQ.COM</p>
+      <p>⚠️ <b>免责声明：</b>本工具按“现状”提供；作者不对其正确性或任何使用后果承担责任。推荐结果请结合本厂工艺复核。</p>`,
   'dev.title': '🔓 开发者解锁',
   'dev.hint': '工艺资料库三级树仅供后台维护浏览。<br>输入开发者密码解锁：',
   'dev.passPlaceholder': '请输入密码',

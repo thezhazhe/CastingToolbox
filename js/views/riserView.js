@@ -5,17 +5,22 @@ import { RISER_MATERIALS, RISER_EFF, RISER_SHAPES, calcMc, runRiser } from '../.
 import { riserWarning, riserConverged, fillWarning } from './riserStatus.js';
 import { prefillMaterial } from '../context.js';
 import { renderNextSteps } from './nextSteps.js';
-import { saveFile } from '../download.js';
+import { saveFile, reportFileName } from '../download.js';
+import { VERSION_LABEL } from '../version.js';
+import { reportDocument, reportInline, reportSection, printReportDocument } from './reportTemplate.js';
 import { checkNum, firstErr } from './numcheck.js';
 import { installExampleTags } from './exampleTag.js';
 // PHASE 72（80.txt §八）：核心计算器 UI 中英双语（公式/变量/单位不动）
 import { t as tr } from '../i18n/index.js';
 import { setRecompute } from '../i18n/viewState.js';
+import { figureAccordion } from './processFigures.js';
 import * as proj from '../model/CastingProject.js';
 import {
   renderRiserReferenceCards, bindRiserReference, referenceNote, riserTopNote,
   applyInsulatedRiserResult, insulatedFormulaNote, insulatedLimitNote, insulatedNoEfficiencyNote,
 } from './riserReference.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const DEFAULTS = {
   mat: '球铁', cast_wt: 10,
@@ -53,7 +58,7 @@ export function renderRiser(container, calc) {
               </div>
             </div>
             <div class="field">
-              <label class="field-label">⚖️ ${tr('铸件重量')} <span style="font-weight:400;color:var(--text-muted)">${tr('（体积校验用）')}</span></label>
+              <label class="field-label">⚖️ ${tr('铸件净重（用于单件出品率参考；不参与冒口尺寸计算）')}</label>
               <div class="f-row"><input class="field-input" type="number" id="r_cast_wt" value="${DEFAULTS.cast_wt}" step="0.1" min="0"><span class="f-unit">Kg</span></div>
             </div>
           </div>
@@ -116,6 +121,8 @@ export function renderRiser(container, calc) {
         <div class="card section-card">
           <div class="section-card-title"><span class="step-badge">3</span>📊 ${tr('sec.results')}</div>
           <div id="r_results"><div class="empty" style="padding:26px"><span class="empty-sub">${tr('填写参数后自动计算…')}</span></div></div>
+          ${figureAccordion('fig4')}
+          ${figureAccordion('fig5')}
         </div>
         <div class="card section-card">
           <div class="section-card-title"><span class="step-badge">4</span>✅ ${tr('校核结论')}</div>
@@ -154,6 +161,7 @@ export function renderRiser(container, calc) {
   };
 
   let lastResult = null;
+  let lastInput = null;   // 272：报告用「Mc 来源」只读当前计算器输入模式，不反推核心字段
   const read = () => {
     const q = (id) => container.querySelector(id);
     const selectedShape = q('#r_shape').value;
@@ -198,6 +206,7 @@ export function renderRiser(container, calc) {
     const err = firstErr(checks);
     if (err) { lastResult = null; renderInvalid(err); return; }
     const input = read();
+    lastInput = input;
     const base = runRiser(input);
     const insulated = container.querySelector('#r_shape')?.value === 'insulated';
     lastResult = insulated && base
@@ -350,48 +359,66 @@ export function renderRiser(container, calc) {
   }
 
   // ---- 报告 ----
+  const MC_SRC_TEXT = {
+    direct: '直接输入 Mc',
+    hot_spot: '热节圆直径 d 换算（Mc = d / 2）',
+    wall: '壁厚 t 换算（板状 Mc = t / 2）',
+    volume: '热节处 V / A 计算（Mc = V / A）',
+  };
+  const reportMetaFor = (r) => [
+    `生成时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`,
+    `Casting Toolbox ${VERSION_LABEL}`,
+    `材质：${r.md?.name || r.matKey || '—'}`,
+  ];
+
   function buildReportHtml() {
     if (!lastResult) return '';
     const r = lastResult;
-    const MrT = r.Mr_target != null ? r.Mr_target : r.Mr_need;   // PHASE V2.0-22：新增字段，旧结果回退
-    const now = new Date().toLocaleString('zh-CN', { hour12: false });
-    const t = (label, val) => `<tr><td style="width:38%">${label}</td><td>${val}</td></tr>`;
-    if (r.designType === 'insulated') {
-      const hdAct = r.D > 0 ? r.H / r.D : null;
-      return `
-        <h2>🏗️ 铸造冒口设计计算记录 · 发热/保温冒口（经验估算）</h2>
-        <p class="meta">生成时间：${now}</p>
-        <h3>一、输入参数</h3>
-        <table>${t('材质', r.md.name)}${t('热节模数 Mc', r.Mc.toFixed(2) + ' mm')}${t('冒口类型', '发热/保温冒口（经验估算）')}${t('沿用 H/D', Number(r.hd).toFixed(2))}${r.cw > 0 ? t('铸件重量（整件净重口径）', r.cw.toFixed(2) + ' Kg') : ''}</table>
-        <h3>二、体积换算与尺寸反算</h3>
-        <table>${t('普通圆柱基准体积 V0', (r.V0 / 1000).toFixed(1) + ' cm³（几何体积，不含补缩效率修正）')}${t('目标体积 V1 = 0.4 × V0', (r.V1 / 1000).toFixed(1) + ' cm³（40% 为本产品经验系数）')}${t('直径 D / 高度 H', `⌀${r.D} × H${r.H} mm（实际 H/D ${hdAct != null ? hdAct.toFixed(2) : '—'}）`)}${t('实际几何体积（按显示尺寸回算）', (r.Vactual / 1000).toFixed(1) + ' cm³' + (r.volumeOk ? ' ✅' : ' ⚠️ 小于目标'))}${t('几何模数（参考）', r.Mr_act.toFixed(2) + ' mm（由新几何计算，不作普通目标模数判定）')}${r.weightKg != null ? t('冒口重量（按几何体积与密度）', r.weightKg.toFixed(3) + ' Kg') : ''}${r.cw > 0 && r.yieldPct != null ? t('单件（铸件+冒口）出品率（参考）', r.yieldPct.toFixed(1) + '%') : ''}</table>
-        <h3>三、经验性质与限制</h3>
-        <div style="font-size:.8rem;color:#4b5563;line-height:1.8">${insulatedFormulaNote()}<br>${insulatedNoEfficiencyNote()}<br>${insulatedLimitNote()}</div>`;
+    const MrT = r.Mr_target != null ? r.Mr_target : r.Mr_need;
+    const t = (label, val) => `<tr><td>${esc(label)}</td><td>${val}</td></tr>`;
+    const mcSrc = MC_SRC_TEXT[lastInput?.mc_mode] || '计算器输入';
+    const dim = r.sd?.label ? r.sd.label(r.D, r.H) : `⌀${r.D} × H${r.H} mm`;
+    const hdAct = r.D > 0 ? r.H / r.D : null;
+    const weight = r.cw > 0 ? t('铸件净重（单件出品率参考）', `${fmt(r.cw, 2)} kg`) : '';
+    const isInsulated = r.designType === 'insulated' || lastInput?.shape === 'insulated';
+    const shapeTxt = isInsulated ? '发热/保温冒口（经验估算）' : (r.sd?.name || '—');
+    const normalRows = isInsulated ? '' : `${t('目标模数比 Mr/Mc', fmt(r.targetRatio != null ? r.targetRatio : 1.2, 2))}${t('补缩效率', r.eff != null ? `${fmt(r.eff * 100, 1)}%` : '—')}`;
+    const condition = reportSection('1. 设计条件', `<table>${t('材质', esc(r.md?.name || r.matKey || '—'))}${t('热节模数 Mc', `${fmt(r.Mc, 2)} mm`)}${t('Mc 来源', esc(mcSrc))}${t('冒口形状', esc(shapeTxt))}${r.shapeKey === 'sphere' ? t('H/D', '不适用（球形 H ≡ D）') : t('H/D', hdAct != null ? fmt(hdAct, 2) : '—')}${normalRows}${weight}</table>`);
+
+    if (isInsulated) {
+      if (r.insulatedError) {
+        return `${condition}${reportSection('2. 发热/保温冒口结果', '<div class="rpt-warning bad">无法计算：缺少有效的普通圆柱基准体积或 H/D。</div>')}`;
+      }
+      const ins = reportSection('2. 发热/保温冒口结果', `<table>${t('冒口类型', '发热/保温冒口（经验估算）')}${t('沿用 H/D', fmt(r.hd, 2))}${t('普通圆柱基准体积 V0', `${fmt(r.V0 / 1000, 1)} cm³（几何体积，不含补缩效率修正）`)}${t('目标体积 V1 = 0.4 × V0', `${fmt(r.V1 / 1000, 1)} cm³（40% 为本产品经验系数）`)}${t('直径 D / 高度 H', `⌀${fmt(r.D, 0)} × H${fmt(r.H, 0)} mm（实际 H/D ${hdAct != null ? fmt(hdAct, 2) : '—'}）`)}${t('实际几何体积', `${fmt(r.Vactual / 1000, 1)} cm³${r.volumeOk ? ' ✅' : ' ⚠️ 小于目标'}`)}${t('几何模数（参考）', `${fmt(r.Mr_act, 2)} mm（由新几何计算，不作普通目标模数判定）`)}${r.weightKg != null ? t('冒口重量（按几何体积与密度）', `${fmt(r.weightKg, 3)} kg`) : ''}${r.cw > 0 && r.yieldPct != null ? t('单件（铸件+冒口）出品率（参考）', `${fmt(r.yieldPct, 1)}%`) : ''}</table>`);
+      const limits = reportSection('3. 经验性质与限制', `<div class="rpt-quote">发热/保温冒口以普通圆柱几何体积 V0 为基准；目标体积 V1 = 0.4 × V0，沿用当前 H/D（k），按 D = ∛(4V1/(πk))、H = kD 反算，再用整数尺寸复核体积。40% 为本产品经验系数，不是通用工程标准。<br>V1 直接由 V0 乘 0.4 得到，不重复应用补缩效率或其他体积修正。<br>本模式不套用普通目标模数判定和补缩效率表，只显示经验几何与几何模数参考；实际补缩效果需通过工艺试验或铸造模拟验证。</div><p class="rpt-muted">该模式为经验估算，不应把结果表述为已验证的生产尺寸。</p>`);
+      return `${condition}${ins}${limits}`;
     }
-    /* S5-01：旧体积模型一节已移除。单件出品率是可解释的参考值，保留但明确标为设计口径。 */
-    const volHtml = r.cw > 0
-      ? `<h3>三、单件（铸件+冒口）出品率（参考）</h3><table>${t('单件（铸件+冒口）出品率', r.yieldPct !== null ? r.yieldPct.toFixed(1) + '%' : '—')}</table>`
-        + `<div style="font-size:.76rem;color:#6b7280;line-height:1.8">该值按输入的铸件重量与冒口体积计算，是单件设计口径的参考值，不是整模实际出品率；实际出品率请用本厂实绩回算。</div>`
-      : '';
-    const sourceNo = r.cw > 0 ? '四' : '三';
-    // PHASE V2.0-15（126.txt §三）：独立计算器**自己的导出报告**同样不得遗漏未收敛警告。
+
     const warnTxt = fillWarning(riserWarning(r));
-    return `
-      <h2>🏗️ 铸造冒口设计计算记录</h2>
-      <p class="meta">生成时间：${now}</p>
-      ${warnTxt ? `<div class="warn" style="background:#fef2f2;border-color:#fecaca;color:#b91c1c">${warnTxt}</div>` : ''}
-      <h3>一、输入参数</h3>
-      <table>${t('材质', r.md.name)}${t('热节模数 Mc', r.Mc.toFixed(2) + ' mm')}${t('冒口形状', r.sd.name)}${r.shapeKey === 'sphere' ? t('H/D 比', '不适用（球形 H ≡ D）') : t('H/D 比', (r.H / r.D).toFixed(1))}${t('目标模数比 Mr/Mc', (r.targetRatio != null ? r.targetRatio : 1.2).toFixed(2))}${t('补缩效率', (r.eff * 100).toFixed(1) + '%')}${r.cw > 0 ? t('铸件重量（整件净重口径）', r.cw.toFixed(2) + ' Kg') : ''}</table>
-      <h3>二、冒口推荐尺寸</h3>
-      <table>${t('冒口规格', r.sd.label(r.D, r.H))}${t(r.dimLabel, r.D + ' mm')}${r.shapeKey === 'sphere' ? t('球形几何', '由球径唯一确定（H ≡ D）') : t('高度 H', r.H + ' mm')}${t('目标冒口模数 Mr_target', MrT.toFixed(2) + ' mm')}${t('实际冒口模数 Mr_actual', r.Mr_act.toFixed(2) + ' mm ' + (r.modOk ? '✅' : '❌'))}${t('冒口体积', (r.Vr / 1000).toFixed(1) + ' cm³')}</table>
-      ${volHtml}
-      <h3>${sourceNo}、数据来源</h3>
-      <div style="font-size:.76rem;color:#6b7280;line-height:1.8">· 模数公式：${r.sd.formula}<br>· 收缩率：${r.md.name}=${(r.md.shrink * 100).toFixed(1)}%（《铸造手册》体收缩率）<br>· 补缩效率：源自《铸造手册》第5卷典型值（当前算法固定，不可编辑）</div>`;
+    const result = reportSection('2. 冒口推荐尺寸', `<table>${t('冒口规格', esc(dim))}${t('目标冒口模数 Mr_target', `${fmt(MrT, 2)} mm`)}${t('实际冒口模数 Mr_actual', `${fmt(r.Mr_act, 2)} mm ${r.modOk ? '✅' : '❌'}`)}${t('冒口体积 Vr', `${fmt(r.Vr / 1000, 1)} cm³`)}${t('可补缩量 = Vr × 补缩效率', `${fmt(r.effV / 1000, 1)} cm³`)}${t('冒口颈参考 M_N', r.M_neck != null ? `${fmt(r.M_neck, 2)} mm` : '—')}${t('冒口颈直径 d_N', r.d_neck != null ? `${fmt(r.d_neck, 0)} mm` : '—')}${r.cw > 0 ? t('单件（铸件+冒口）出品率（参考）', r.yieldPct != null ? `${fmt(r.yieldPct, 1)}%` : '—') : ''}</table>
+      <p class="rpt-muted">尺寸按 Mr_target = Mc × ${fmt(r.targetRatio != null ? r.targetRatio : 1.2, 2)} 反求并取整；旧体积诊断不再作为本工具的尺寸判据。</p>`);
+    const check = reportSection('3. 校核与工程限制', `${warnTxt ? `<div class="rpt-warning bad">${warnTxt}</div>` : '<p class="rpt-ok">未发现额外的未收敛警告。</p>'}${r.note ? `<div class="rpt-warning">${esc(r.note)}</div>` : ''}<div class="rpt-quote">普通冒口按目标模数反求尺寸；补缩效率为《铸造手册》典型值，材料收缩率与工艺条件需结合本厂经验复核。${r.md?.name === '灰铁(HT)' ? ' 灰铸铁石墨化膨胀可降低净补缩需求，但热节明显或壁厚差大的铸件仍需结合冷铁与补缩条件校核。' : ''} 本报告不等于真实生产验证。</div><p class="rpt-muted">若需评估整模出品率，应使用本厂实称数据或独立「出品率与铁水重量」计算器回算；本报告的单件出品率仅为设计口径参考。</p>`);
+    const basis = reportSection('4. 计算依据', `<div class="rpt-quote">· 模数公式：${esc(r.sd?.formula || '—')}<br>· 收缩率：${esc(r.md?.name || '—')} = ${r.md?.shrink != null ? fmt(r.md.shrink * 100, 1) : '—'}%（《铸造手册》体收缩率）<br>· 补缩效率：源自《铸造手册》第 5 卷典型值（当前算法固定，不可编辑）</div>`);
+    return `${condition}${result}${check}${basis}`;
+  }
+
+  function buildReportDocument() {
+    if (!lastResult) return '';
+    const r = lastResult;
+    return reportDocument({
+      title: '铸造冒口设计计算记录',
+      subtitle: '独立计算器 · 冒口设计',
+      meta: reportMetaFor(r),
+      body: buildReportHtml(),
+    });
   }
 
   const openReport = () => {
     if (!lastResult) { showToast(tr('请先完成计算')); return; }
-    container.querySelector('#r_reportBody').innerHTML = buildReportHtml();
+    container.querySelector('#r_reportBody').innerHTML = reportInline({
+      meta: reportMetaFor(lastResult),
+      body: buildReportHtml(),
+    });
     container.querySelector('#r_modal').hidden = false;
   };
   const closeReport = () => { container.querySelector('#r_modal').hidden = true; };
@@ -399,13 +426,13 @@ export function renderRiser(container, calc) {
   container.querySelector('[data-close]').addEventListener('click', closeReport);
   container.querySelector('#r_modal').addEventListener('click', (e) => { if (e.target === container.querySelector('#r_modal')) closeReport(); });
   container.querySelector('#r_reportPrint').addEventListener('click', () => {
-    const w = window.open('', '_blank');
-    w.document.write(`<html><head><title>冒口设计计算记录</title><meta charset="utf-8"><style>body{font-family:system-ui,sans-serif;color:#1f2937;font-size:13px;padding:24px}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #d1d5db;padding:5px 9px;text-align:left}th{background:#f3f4f6}td:first-child{width:38%;color:#6b7280}td:last-child{font-weight:600}</style></head><body>${buildReportHtml()}</body></html>`);
-    w.document.close();
-    setTimeout(() => w.print(), 300);
+    if (!lastResult) return;
+    if (!printReportDocument(buildReportDocument())) showToast(tr('无法打开打印窗口，请允许弹出窗口后重试'));
   });
   container.querySelector('#r_reportDl').addEventListener('click', () => {
-    saveFile(`冒口设计计算记录_${Date.now()}.html`, `<html><head><meta charset="utf-8"><title>冒口设计计算记录</title></head><body style="font-family:system-ui,sans-serif;color:#1f2937;font-size:13px;padding:24px">${buildReportHtml()}</body></html>`);
+    if (!lastResult) return;
+    const base = lastInput?.mat || lastResult.matKey || 'CastingToolbox';
+    saveFile(reportFileName(base, '冒口设计报告'), buildReportDocument());
   });
   container.querySelector('#r_reportCopy').addEventListener('click', () => {
     const plain = buildReportHtml().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();

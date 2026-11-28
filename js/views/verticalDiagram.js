@@ -1,100 +1,125 @@
 // ============================================================
-// 垂直造型线小件浇注系统 · 布置/截面积标注示意图（V1.3）
-// 纯函数模块（无 DOM）→ SVG 输出，供 verticalGatingView 渲染与测试断言。
-// V1.3：引入方式【全局三选】顶入/中入/底入；中入口在铸件侧面中部（B=口→产品+冒口最高点）；
-//   流道标注改为白话读法（梯形 底X/顶Y/高H → 面积），附梯形说明。
-// 图面约定（参考经典 gatingDiagram 风格；示意 + 真值标注）：
-//   - 浇口杯液面线(顶) → 垂直流道竖管（橙）→ 各层铸件块（灰）
-//   - 内浇口黄条：顶入=块顶部 / 底入=块底部（全局一致），连接线自流道引出
-//   - 各截面【标注来自计算结果真值】：口 s×L（单口 mm²）/H；流道段 dims = 面积
-//   - ★ = 节流截面（加压/混合=口；减压=流道底段入口）
-//   - 层间等距为示意，真实高度在右侧 H（mm）标注
+// 垂直造型线小件浇注系统 · 结构示意图（V2.1，216 §B）
+// ------------------------------------------------------------
+// 仅表达手册结构关系和 F 编号，不声称是实际型板排布。
+// 图中编号与下方尺寸卡片共用 data-mark：
+//   加压：F3/F2/F1 = 顶/中/底层内浇口，F4 = 垂直流道，F5 = 上部水平
+//   减压/混合：F1/F2/F3 = 垂直流道段，F4-TOP = 顶部78mm段，
+//              F5/F6/F7 = 上部水平/重叠，F8 = 层横浇道，
+//              F9（减压）/F9,F10,F11（混合）= 内浇口
+// 纯函数：非法输入返回空字符串；不修改任何计算结果。
 // ============================================================
 
-const fmt1 = (v) => (Number.isFinite(v) ? String(parseFloat(v.toFixed(1))) : String(v));
+const f1 = (v) => (Number.isFinite(v) ? String(parseFloat(v.toFixed(1))) : String(v));
 const f0 = (v) => (Number.isFinite(v) ? String(parseFloat(v.toFixed(0))) : String(v));
 
-/**
- * @param {{res:object, layers:Array<{a:number}>, mode:'top'|'bottom', C:number}} p
- *   res = runVerticalGating 结果；layers = 各层 A（第 1 行=最上层）；mode 全局浇口方式；
- *   C = 产品+冒口总高（mode=bottom 时使用）
- * @returns {string} SVG；非法返回 ''
- */
-export function verticalDiagramSvg({ res, layers, mode = 'top', C = 0, B = 0 }) {
+const gateId = (sys, i, L) => {
+  if (L !== 3) return `G${i + 1}`;
+  if (sys === 'pressurized') return ['F3', 'F2', 'F1'][i] || `G${i + 1}`;
+  if (sys === 'mixed') return ['F11', 'F10', 'F9'][i] || `G${i + 1}`;
+  return 'F9';
+};
+const segIdAtLayer = (i, L) => {
+  if (L === 3) return ['F3', 'F2', 'F1'][i] || `S${i + 1}`;
+  return `S${L - i}`;
+};
+
+export function verticalDiagramSvg({ res, layers, mode = 'top', C = 0, B = 0, lang = 'zh' }) {
   if (!res || !res.ok || !Array.isArray(layers) || layers.length === 0) return '';
   const L = layers.length;
   const sys = res.system;
   const deco = sys === 'decompressed' || sys === 'mixed';
-  const modeName = mode === 'bottom' ? '底入' : mode === 'side' ? '中入' : '顶入';
-  const extra = mode === 'bottom' ? C : mode === 'side' ? B : 0; // C 或 B（全局单值）
+  const T = (zh, en) => (lang === 'en' ? en : zh);
+  const modeName = mode === 'bottom' ? T('底入', 'Bottom entry') : mode === 'side' ? T('中入', 'Side entry') : T('顶入', 'Top entry');
+  const extra = mode === 'bottom' ? C : mode === 'side' ? B : 0;
   const gatesByH = new Map(res.gates.map((g) => [Math.round(g.H), g]));
-
-  const CX = 117, RW = 22, BLOCK_X = 190, BLOCK_W = 122, BLOCK_H = 66;
-  const yTop = (i) => 92 + i * 150;
-  // 口条垂直位置：顶入=块顶缘、中入=块中部、底入=块底缘（全局一致）
-  const gy = (i) => yTop(i) + (mode === 'bottom' ? BLOCK_H - 2 : mode === 'side' ? BLOCK_H / 2 - 2 : -2);
-  const Hpx = 60 + L * 150 + 118;
   const hOf = (i) => (mode === 'bottom' || mode === 'side' ? Number(layers[i].a) - Number(extra) / 2 : Number(layers[i].a));
 
+  const W = 1000;
+  const topY = 95;
+  const layerY = (i) => 165 + i * 120;
+  const H = layerY(L - 1) + 245;
+  const cupX = 460;
+  const leftRunner = 300;
+  const rightRunner = 620;
+  const leftCav = [100, 170];
+  const rightCav = [700, 760];
+  const bw = 48;
+  const bh = 42;
   const parts = [];
   const P = (s) => parts.push(s);
+  const mark = (id, x, y, label) => `<g class="vg-mark" data-mark="${id}"><circle cx="${x}" cy="${y}" r="10" fill="#fff" stroke="#2f6be0" stroke-width="1.6"/><text x="${x}" y="${y + 3.2}" text-anchor="middle" font-size="7.2" font-weight="700" fill="#2f6be0">${label}</text></g>`;
+  const txt = (x, y, s, o = '') => `<text x="${x}" y="${y}" font-size="9" fill="#475569" ${o}>${s}</text>`;
 
-  P(`<svg viewBox="0 0 660 ${Hpx}" width="100%" role="img" aria-label="垂直造型线布置与截面积标注示意图" xmlns="http://www.w3.org/2000/svg" style="background:#fafafa;border:1px solid #e2e8f0;border-radius:8px">
-  <style>.cap{font-size:9px;fill:#475569;stroke:#ffffff;stroke-width:2.5;paint-order:stroke}</style>`);
+  P(`<svg class="vg-diagram-svg" viewBox="-24 0 ${W + 48} ${H}" width="100%" role="img" aria-label="垂直造型线浇注系统结构示意图" xmlns="http://www.w3.org/2000/svg">
+  <style>.muted{fill:#64748b}.label{font-size:10px;fill:#1e293b;font-weight:700}.small{font-size:8px;fill:#64748b}</style>
+  <rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>`);
 
-  // 浇口杯 + 液面线
-  P(`<line x1="30" y1="44" x2="430" y2="44" stroke="#0f766e" stroke-width="1.4"/>
-     <text x="36" y="40" font-size="10" fill="#0f766e" font-weight="600">浇口杯液面</text>
-     <polygon points="${CX - 22},22 ${CX + 22},22 ${CX + 14},44 ${CX - 14},44" fill="#ffe8cc" stroke="#e8590c" stroke-width="1.1"/>
-     <text x="${CX - 30}" y="32" class="cap" text-anchor="end">浇口杯</text>`);
+  // 浇口杯 / 直浇道 / 上部水平流道
+  P(`<polygon points="${cupX - 42},35 ${cupX + 42},35 ${cupX + 28},66 ${cupX - 28},66" fill="#ffe8cc" stroke="#e8590c" stroke-width="1.2"/>
+     <text x="${cupX - 50}" y="48" text-anchor="end" class="small">${T('浇口杯', 'Pouring cup')}</text>
+     <rect x="${leftRunner - 7}" y="${topY}" width="${rightRunner - leftRunner + 14}" height="13" fill="#ffd8a8" stroke="#e8590c" stroke-width="1.1"/>
+     <rect x="${cupX - 7}" y="66" width="14" height="${topY - 66}" fill="#ffd8a8" stroke="#e8590c" stroke-width="1.1"/>`);
+  P(mark('F5', cupX + 95, topY + 6, 'F5'));
+  P(`<text x="${cupX + 112}" y="${topY + 10}" class="small">${T('上部水平流道', 'Upper horizontal runner')}</text>`);
 
-  // 垂直流道竖管
-  const runnerBottom = yTop(L - 1) + BLOCK_H + 24;
-  P(`<rect x="${CX - RW / 2}" y="44" width="${RW}" height="${runnerBottom - 44}" fill="#ffd8a8" stroke="#e8590c" stroke-width="1.1"/>`);
+  // 两条垂直流道
+  P(`<rect x="${leftRunner - 6}" y="${topY + 13}" width="12" height="${layerY(L - 1) + 58 - topY - 13}" fill="#ffe3bf" stroke="#e8590c" stroke-width="1"/>
+     <rect x="${rightRunner - 6}" y="${topY + 13}" width="12" height="${layerY(L - 1) + 58 - topY - 13}" fill="#ffe3bf" stroke="#e8590c" stroke-width="1"/>`);
+  if (sys === 'pressurized') {
+    P(mark('F4', leftRunner - 24, topY + 30, 'F4'));
+    P(txt(leftRunner - 38, topY + 33, T('垂直流道', 'Vertical runner'), 'text-anchor="end" class="small"'));
+  } else {
+    P(mark('F4-TOP', rightRunner + 26, topY + 30, 'F4'));
+    P(txt(rightRunner + 42, topY + 33, T('顶部78mm段', 'Top 78 mm section'), 'class="small"'));
+    P(mark('F6', leftRunner - 86, 78, 'F6'));
+    P(mark('F7', leftRunner - 42, 108, 'F7'));
+    P(txt(leftRunner - 108, 60, T('F6/F7 顶部方案', 'F6/F7 top scheme'), 'class="small"'));
+  }
 
   for (let i = 0; i < L; i++) {
-    const A = Number(layers[i].a);
-    const y = gy(i);
-    P(`<rect x="${BLOCK_X}" y="${yTop(i)}" width="${BLOCK_W}" height="${BLOCK_H}" fill="#ced4da" stroke="#495057" stroke-width="1.1"/>`);
-    P(`<line x1="${CX + RW / 2}" y1="${y + 2}" x2="${BLOCK_X - 8}" y2="${y + 2}" stroke="#e8590c" stroke-width="1.4"/>`);
-    const bW = 52;
-    P(`<rect x="${BLOCK_X - 8}" y="${y}" width="${bW}" height="5" fill="#ffd43b" stroke="#e67700" stroke-width="0.8"/>`);
-    if ((sys === 'pressurized' || sys === 'mixed') && i === L - 1) {
-      P(`<text x="${BLOCK_X + bW + 4}" y="${y + 4}" class="cap" fill="#c92a2a">★节流(口)</text>`);
-    }
+    const y = layerY(i);
     const g = gatesByH.get(Math.round(hOf(i)));
-    const gTxt = g
-      ? `H=${f0(g.H)} · 单口 ${fmt1(g.Fsingle)}mm² · 口 ${g.dims.s}×${g.dims.l}（=${f0(g.dims.area)}）${g.sameForAllLevels ? '' : ` · 层总 ${f0(g.Flevel)}`}`
-      : `H=${f0(hOf(i))}（A=${f0(A)}${mode !== 'top' ? `，${mode === 'bottom' ? 'C' : 'B'}=${f0(extra)}` : ''}）`;
-    const gLbl = g && g.sameForAllLevels ? `（各层同尺寸 ${g.dims.s}×${g.dims.l}）` : '';
-    P(`<text x="400" y="${yTop(i) + 12}" font-size="11" font-weight="700" fill="#0f172a">层 ${i + 1} · ${modeName}</text>
-       <text x="400" y="${yTop(i) + 26}" font-size="10" font-weight="600" fill="#0b7285">${gTxt}</text>
-       <text x="400" y="${yTop(i) + 40}" font-size="9" fill="#868e96">${gLbl}A=${f0(A)} mm（浇口杯液面 → 内浇口）</text>`);
-  }
-
-  // 流道标注
-  if (sys === 'pressurized') {
-    const sg = (res.runnerSegs || [])[0];
-    if (sg) P(`<text x="${CX - RW / 2 - 8}" y="62" text-anchor="end" class="cap" font-weight="700" fill="#e8590c">垂直流道：${f0(sg.Fstd)}mm²</text>
-      <text x="${CX - RW / 2 - 8}" y="73" text-anchor="end" class="cap">梯形 ${sg.dims}（≥需 ${f0(sg.req)}）</text>`);
-  } else if (deco) {
-    (res.runnerSegs || []).forEach((sg) => {
-      const idx = layers.findIndex((ly) => Math.abs(hOf(layers.indexOf(ly)) - sg.H) < 1e-6);
-      const y = idx >= 0 ? gy(idx) - 16 : 60 + (sg.segNo || 0) * 60;
-      P(`<text x="${CX - RW / 2 - 8}" y="${y}" text-anchor="end" class="cap" fill="#e8590c">段${sg.segNo}：${f0(sg.Fstd)}mm²</text>
-         <text x="${CX - RW / 2 - 8}" y="${y + 11}" text-anchor="end" class="cap">梯形 ${sg.dims}</text>`);
+    const gate = gateId(sys, i, L);
+    const n = Number(layers[i].n) || 2;
+    // 左右各两个代表型腔；n 的实际数量在左侧文字显示，不伪造几何排列
+    [...leftCav, ...rightCav].forEach((x) => {
+      P(`<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="5" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>`);
+      P(`<text x="${x + bw / 2}" y="${y + bh / 2 + 3}" text-anchor="middle" class="small">${T('型腔', 'Casting')}</text>`);
     });
-    if (sys === 'decompressed') P(`<text x="${CX + RW / 2 + 6}" y="${runnerBottom - 6}" class="cap" fill="#c92a2a">★节流(段入口)</text>`);
-    if (res.horiz) P(`<text x="400" y="${runnerBottom - 2}" font-size="9.5" fill="#495057">层横浇道：${res.horiz.F8dims} = ${f0(res.horiz.F8std)} mm²（每层两侧，各层同）</text>`);
+    P(txt(20, y + 18, T(`层 ${i + 1} · n=${n} 件/面`, `Layer ${i + 1} · n=${n} pcs/face`)));
+    if (mode !== 'top') {
+      P(txt(20, y + 31, `A=${f0(layers[i].a)}${mode === 'bottom' ? ` C=${f0(extra)}` : ` B=${f0(extra)}`}`, 'class="small"'));
+    }
+
+    if (sys === 'pressurized') {
+      // 每组型腔一根短横浇道，内浇口从流道进入
+      P(`<line x1="${leftRunner}" y1="${y + 22}" x2="${leftCav[1] + bw}" y2="${y + 22}" stroke="#e8590c" stroke-width="4"/>`);
+      P(`<line x1="${rightRunner}" y1="${y + 22}" x2="${rightCav[0]}" y2="${y + 22}" stroke="#e8590c" stroke-width="4"/>`);
+      P(`<rect x="${leftCav[1] + bw}" y="${y + 18}" width="18" height="8" fill="#ffd43b" stroke="#c2410c" stroke-width=".6"/>`);
+      P(`<rect x="${rightCav[0] - 18}" y="${y + 18}" width="18" height="8" fill="#ffd43b" stroke="#c2410c" stroke-width=".6"/>`);
+      P(mark(gate, 850, y + 26, gate));
+    } else {
+      // 层横浇道 + 内浇口；减压/混合的 F1-F3 是竖浇道段
+      P(`<line x1="${leftRunner - 70}" y1="${y + 62}" x2="${leftRunner + 70}" y2="${y + 62}" stroke="#e8590c" stroke-width="4"/>`);
+      P(`<line x1="${rightRunner - 70}" y1="${y + 62}" x2="${rightRunner + 70}" y2="${y + 62}" stroke="#e8590c" stroke-width="4"/>`);
+      P(`<line x1="${leftRunner - 45}" y1="${y + 62}" x2="${leftCav[0] + bw / 2}" y2="${y + bh}" stroke="#e8590c" stroke-width="2"/>`);
+      P(`<line x1="${rightRunner + 45}" y1="${y + 62}" x2="${rightCav[1] + bw / 2}" y2="${y + bh}" stroke="#e8590c" stroke-width="2"/>`);
+      P(mark(segIdAtLayer(i, L), 800, y + 40, segIdAtLayer(i, L)));
+      const gateMark = sys === 'mixed' ? gate : 'F9';
+      P(mark(gateMark, 850, y + 62, gateMark));
+      if (i === Math.floor((L - 1) / 2)) {
+        P(mark('F8', 680, y + 82, 'F8'));
+        P(txt(696, y + 86, T('层横浇道', 'Layer runner'), 'class="small"'));
+      }
+    }
   }
 
-  const hTxt = mode === 'bottom' ? '底入 H = A − C/2（C = 产品+冒口总高）'
-    : mode === 'side' ? '中入 H = A − B/2（B = 入水口 → 产品+冒口最高点）' : '顶入 H = A（A = 浇口杯液面 → 内浇口距离）';
-  P(`<text x="30" y="${Hpx - 104}" font-size="9" fill="#868e96">图例：浇口杯/流道=橙 · 内浇口=黄 · 铸件=灰 · ★=节流截面（决定浇注时间）</text>
-     <text x="30" y="${Hpx - 92}" font-size="9" fill="#868e96">流道梯形标注 X/Y×H：X=底宽、Y=顶宽、H=高 → 面积=(X+Y)÷2×H（如 7.5/15×15：(7.5+15)÷2×15≈169）</text>
-     <text x="30" y="${Hpx - 80}" font-size="9" fill="#868e96">H 定义（手册 6.9.2.3）：${hTxt}；输入真值取自上方输入</text>
-     <text x="30" y="${Hpx - 68}" font-size="9" fill="#868e96">层间高度为示意等距，真实尺寸以右侧 H/面积标注为准；面积为计算值（Calculation），选型为建议（Recommendation）</text>
-     <text x="30" y="${Hpx - 56}" font-size="9" fill="#94a3b8">方法：DISA 230 Application Manual（2003）§6.8~6.12</text>
-  </svg>`);
+  P(`<text x="20" y="${H - 64}" class="muted small">${T('结构示意：左右各两个代表型腔；实际每层每面件数见分层表 n_i，不代表真实型板排列。', 'Schematic: two representative cavities per side; actual n_i is shown in the layer table and does not represent the real pattern layout.')}</text>
+     <text x="20" y="${H - 50}" class="muted small">${deco ? T('F1/F2/F3 = 垂直流道段（下/中/上） · F4 = 顶部78mm段 · F5/F6/F7 = 上部水平/重叠 · F8 = 层横浇道 · F9/F10/F11 = 内浇口', 'F1/F2/F3 = vertical runner sections (bottom/middle/top) · F4 = top 78 mm section · F5/F6/F7 = upper horizontal/overlap · F8 = layer runner · F9/F10/F11 = ingates') : T('F1/F2/F3 = 顶/中/底层内浇口 · F4 = 垂直流道 · F5 = 上部水平流道', 'F1/F2/F3 = top/middle/bottom ingates · F4 = vertical runner · F5 = upper horizontal runner')}</text>
+     <text x="20" y="${H - 36}" class="muted small">${modeName}${T('；图中编号与下方卡片对应；示意结构，不是实际型板尺寸。', '; figure IDs match the cards below; schematic, not actual pattern dimensions.')}</text>
+     <text x="20" y="${H - 22}" class="muted small">${T('DISA 230 §6.8~6.12；灰色块=型腔，橙色=流道/内浇口。', 'DISA 230 §6.8–6.12; grey = casting, orange = runner/ingate.')}</text>`);
+
+  P('</svg>');
   return parts.join('');
 }

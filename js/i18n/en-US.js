@@ -334,6 +334,22 @@ export default {
   'topbar.aboutTitle': 'About & license',
   'topbar.feedback': 'Feedback',
   'topbar.feedbackTitle': 'Source code / feedback',
+  'topbar.guide': 'User guide',
+  'topbar.guideTitle': 'User guide for the current page',
+  '灰铸铁提示': 'Grey iron notice',
+  '灰铸铁凝固过程中会产生石墨化膨胀，在一定条件下可以补偿凝固收缩。因此，部分灰铁铸件可以减少冒口，甚至采用无冒口工艺。是否需要设置冒口，请结合铸件结构和实际生产条件综合判断。': 'Grey iron expands as graphite forms during solidification, which can offset solidification contraction under suitable conditions. Some grey-iron castings may therefore use fewer risers or even no riser. Decide whether a riser is needed from the casting structure and actual production conditions.',
+  '球墨铸铁提示': 'Ductile iron notice',
+  '部分小型薄壁球铁铸件在特定工艺条件下，可以利用浇注系统进行补缩，减少冒口设置。相关研究中存在约 4.8 mm 模数条件下的应用案例，但不能作为通用判断标准，请结合实际工艺条件综合判断。': 'Some small, thin-walled ductile-iron castings can use the gating system for feeding under specific process conditions and reduce riser use. Research includes a case at about 4.8 mm modulus, but this is not a universal rule; judge against the actual process conditions.',
+  '当前检出最大热点 Mc': 'Maximum detected hotspot Mc',
+  '研究案例条件，不是标准': 'research case condition, not a standard',
+  'guide.kicker': 'User guide · current-page context',
+  'guide.topicList': 'Guide topics',
+  'guide.inputs': 'Inputs / preparation',
+  'guide.steps': 'Steps',
+  'guide.results': 'Reading the results',
+  'guide.notes': 'Cautions and limits',
+  'guide.footer': 'The guide describes the current functions; verify results on the relevant page and against your actual process.',
+  'feedback.title': '💬 Feedback & suggestions',
   'lang.switchTitle': '界面语言 / UI Language',
 
   /* ================= 生产场景 ================= */
@@ -354,24 +370,23 @@ export default {
   '方法': 'Method',
 
   /* ================= 反馈 / 关于 / 开发者弹窗 ================= */
-  'feedback.body': `<p>👋 Hello, and thanks for using <b>Casting Toolbox</b>.</p>
-      <p>This toolbox is <b>fully open source and free forever</b>, growing little by little with help from its users. If you <b>hit a bug, find wrong data, or want a new feature</b>, please write it up in a few sentences and email me:</p>
-      <p class="donate-strong" style="font-size:.95rem">📮 320451242@QQ.COM</p>
-      <p>(Please include: which tool you used / what you entered / what you expected / what you got — the more specific, the easier it is to fix.)</p>
-      <p>I read every message. One note from you may save thousands of fellow foundry engineers a wrong turn.</p>
-      <p>Thank you again — may our foundry industry shine brighter and brighter 🌟</p>`,
+  'feedback.body': `<p>👋 Hello, and thanks for using <b>Casting Toolbox</b>. This toolbox is fully open source and free forever.</p>
+      <p>If you hit a bug, find wrong data, or want a new feature, please use either channel:</p>
+      <p><b>GitHub Issues:</b> <a href="https://github.com/thezhazhe/CastingToolbox/issues" target="_blank" rel="noopener noreferrer">github.com/thezhazhe/CastingToolbox/issues</a><br>
+         <b>Email:</b> <a href="mailto:320451242@QQ.COM">320451242@QQ.COM</a></p>
+      <p>Please include: the tool/page, what you entered, what you expected and what you got; a screenshot, error text or reproduction steps helps. Do not upload confidential models or data unless you are authorised to do so.</p>
+      <p>The app does not automatically upload models, calculation results or local files; feedback goes only through the GitHub or email channel you choose.</p>
+      <p>I read every message. Thank you again — may our foundry industry shine brighter and brighter 🌟</p>`,
   'about.title': '📄 About Casting Toolbox',
   'about.body': `<p>🧑‍💻 <b>Author:</b> 感谢每一天的生活<br>
-         📮 <b>Contact:</b> 320451242@QQ.COM<br>
-         🏷️ <b>Version:</b> v2.0.0 · Fully offline · all data stays on your device, nothing is uploaded</p>
-      <p>💚 <b>Free & open source:</b> this tool is <b>fully open source (MIT licence) and free forever</b>; the source is public for study and research.</p>
-      <p>🚫 <b>Please respect the author's work:</b><br>
-         · Any use, copy or distribution must keep this copyright notice and the author's name intact — do not remove, obscure or modify it;<br>
-         · You may <b>not</b> bundle this tool or a modified version into <b>commercial products, commercial software or paid services</b> for resale or profit;<br>
-         · Factories and individuals using it internally for their own production and process design are fully permitted.</p>
-      <p>⚠️ <b>Disclaimer:</b> this tool is provided "as is"; the author accepts no liability for its correctness or for any consequence of its use. Always review recommended results against your own foundry practice.</p>
-      <p>☕ If it helps you at all, you are welcome to support it on the Support &amp; Resources page; if you find a bug or a data problem, please email me.<br>
-         <span style="color:var(--primary)">May our foundry industry shine brighter and brighter 🌟</span></p>`,
+         📮 <b>Contact:</b> 320451242@QQ.COM · THEZHAZHE@gmail.com<br>
+         🏷️ <b>Version:</b> v2.1.0 · Fully offline · all data stays on your device, nothing is uploaded</p>
+      <p><b>Casting Toolbox</b> is a fully open-source, free, lightweight casting-engineering aid for process design and shop-floor calculations. It sits between spreadsheets and professional casting simulation: everyday calculations, STL-assisted geometry analysis and traceable engineering references. It is not a CAE package or a complete automatic process designer.</p>
+      <p><b>Main features:</b> 15 calculators (gating, riser, chills, shakeout, shrinkage, machining allowance, tolerances, structure processability, charge, yield and more); Process Design Center (STL → geometry/hotspots → riser/gating → results); 172 knowledge cards with sources and confidence marks.</p>
+      <p><b>Scope:</b> results are engineering aids and different functions have different applicability. Material, mold, pouring, inoculation, equipment and production data still require engineering confirmation; run first-article/trial validation before production.</p>
+      <p><b>Project & licence:</b> <a href="https://github.com/thezhazhe/CastingToolbox" target="_blank" rel="noopener noreferrer">GitHub project</a> · <a href="https://github.com/thezhazhe/CastingToolbox/releases" target="_blank" rel="noopener noreferrer">Releases</a> · <b>MIT licence</b> (see LICENSE). Keep the copyright and author notice when using, modifying or distributing; the author requests that the tool or a modified version must not be packaged directly into a commercial paid product for resale. Internal factory/individual production use is permitted.</p>
+      <p><b>Feedback:</b> <a href="https://github.com/thezhazhe/CastingToolbox/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> · 320451242@QQ.COM</p>
+      <p>⚠️ <b>Disclaimer:</b> provided “as is”; the author accepts no liability for correctness or any consequence of use. Review recommendations against your own foundry practice.</p>`,
   'dev.title': '🔓 Developer Unlock',
   'dev.hint': 'The three-level process library tree is for back-office maintenance only.<br>Enter the developer password to unlock:',
   'dev.passPlaceholder': 'Enter password',
@@ -720,6 +735,7 @@ export default {
   '请先完成计算': 'Please complete the calculation first',
   '已复制报告文本': 'Report text copied',
   '复制失败': 'Copy failed',
+  '无法打开打印窗口，请允许弹出窗口后重试': 'Could not open the print window. Allow pop-ups and try again.',
   '请输入有效的热节模数': 'Enter a valid hotspot modulus',
   '推荐冒口（自动迭代最优解）': 'Recommended riser (auto-iterated optimum)',
   'f 迭代至校核通过': 'f iterated until all checks pass',
@@ -1203,10 +1219,8 @@ export default {
   '等级': 'Grade',
   '类型': 'Type',
   '系统特征': 'System characteristic',
-  '经典浇注系统设计': 'Classic Gating System Design',
   '① 铸件结构工艺性': '① Casting Processability',
   '② 冒口设计': '② Riser Design',
-  '③ 经典浇注系统': '③ Classic Gating System',
   'sec.results': 'Results',
   '综合比例': 'Combined ratio',
   '自动冒口建议不可用': 'automatic riser advice unavailable',
@@ -1486,7 +1500,6 @@ export default {
   '（无单位信息，按 mm 计）': ' (no unit information, treated as mm)',
   ' 或 ': ' or ',
   '默认折叠 · 修改见上方概览': 'collapsed by default · edit via the overview above',
-  '📐 内浇道厚度/个数、排气孔数在结果页「③ 经典浇注系统」内直接修改（改后长度/总面积自动重算）。': '📐 Ingate thickness / count and the vent hole count are edited directly on result page "③ Classic Gating System" (length / total area recalculate automatically).',
   '🟢 STL 自动识别 · 🟡 用户输入/默认 · 🔵 自动计算 · 🟠 用户修改（覆盖自动值，可 ↺ 恢复原值）': '🟢 STL detection · 🟡 user input / default · 🔵 calculated · 🟠 user override (overrides an automatic value; ↺ restores it)',
   '🔄 已切换到「{a}」：密度与重量已按该材料重算': '🔄 Switched to "{a}": density and weight recalculated for this material',
   '🔄 共享参数已变化，结果已自动重新计算': '🔄 Shared parameters changed — results recalculated automatically',
@@ -1543,7 +1556,7 @@ export default {
   '浇注系统设计（工具）': 'Gating System Design',
   '浇注时间（Dietert）· 阻流截面（奥赞）· 直/横/内浇道 · 排气面积 · 浇注方向判断': 'Pouring time (Dietert) · choke area (Osann) · sprue / runner / ingate · vent area · pouring position',
   'Campbell 浇注系统速算': 'Campbell Gating Quick-Calc',
-  '极简输入（材料/重量/壁厚/内浇口数）→ Campbell 1:1:n 基础方案：浇注时间 · 质量流 · 内浇口面积 · 直浇道/横浇道 1:1 · 速度证据分级标注': 'Minimal input (material / weight / wall thickness / ingate count) → Campbell 1:1:n baseline: pouring time · mass flow · ingate area · sprue/runner 1:1 · graded velocity evidence',
+  '材料/重量/壁厚/件数/口数 → 设计流量（平均×1.95）× 500/1000 → 固定 1:1:4；物理口数只分配单口；目标/实际尺寸分列': 'Material / weight / wall / cavities / ingates → design flow (average × 1.95) × 500/1000 → fixed 1:1:4; physical gate count splits single-gate area only; target vs actual sizes shown separately',
   '垂直造型线小件浇注系统': 'Vertical Molding Line Gating (Small Castings)',
   'DISA 手册方法 · 加压/减压/不加压/混合四种系统 · 多层铸型各层按自身有效静压头分别计算内浇口 · 逐段流道 · 分层输出': 'DISA manual method · pressurized / non-pressurized / unpressurized / mixed systems · each mold layer sized from its own effective static head · segment-by-segment channels · layered output',
   '冒口设计': 'Riser Design',
@@ -1961,7 +1974,7 @@ export default {
   '缺少': 'Missing',
   '总截面积 = 该类每个单元的有效截面积逐个相加（不是平均面积 × 数量）。有效截面积取单元中段截面的中位值；圆形按 πD²/4、矩形按 W×H、梯形按 (a+b)h/2、不规则按实测截面几何面积。': 'Total area = the usable section areas of every unit added one by one (not mean area × count). A unit’s usable section area is taken perpendicular to its own principal axis, as the median of the mid-section band; circular uses πD²/4, rectangular W×H, trapezoidal (a+b)h/2, irregular the measured section area.',
   '「检测截面积比」= 按当前检测到的有效截面积算出的比值（直 : 横 : 内）。它不是标准浇注比 —— 有效截面积取的是单元中段的代表性截面，不是最小截面 / 阻流截面，两者的工程含义不同。': '“Measured area ratio” is the ratio computed from the section areas detected here (sprue : runner : ingate). It is NOT a standard gating ratio — the section used is each unit’s representative mid-section, not the minimum / choke section; the two have different engineering meanings.',
-  '浇注时间 = 经典浇注系统计算器（浇注系统设计工具）按「材质 + 产品重量 + 主体壁厚」算得，与设计中心同一个公式；总流量 = 浇注金属液体积 ÷ 浇注时间；平均内浇口速度 = 总流量 ÷ 内浇口总面积。浇注金属液体积 = 产品重量 ÷ 出品率 ÷ 密度（与经典计算器同口径，含冒口与浇道本身的金属）。': 'Pouring time comes from the classic gating-system calculator (Gating System Design tool) using material + casting weight + body wall thickness — the same formula as the Design Center. Total flow rate = poured metal volume ÷ pouring time. Mean ingate velocity = total flow rate ÷ total ingate area. Poured metal volume = casting weight ÷ casting yield ÷ density (same basis as the classic calculator; it includes the metal of risers and runners).',
+  '浇注时间 = 浇注系统设计计算器按「材质 + 产品重量 + 主体壁厚」算得，与设计中心同一个公式；总流量 = 浇注金属液体积 ÷ 浇注时间；平均内浇口速度 = 总流量 ÷ 内浇口总面积。浇注金属液体积 = 产品重量 ÷ 出品率 ÷ 密度（与浇注系统设计计算器同口径，含冒口与浇道本身的金属）。': 'Pouring time comes from the Gating System Design calculator using material + casting weight + body wall thickness — the same formula as the Design Center. Total flow rate = poured metal volume ÷ pouring time. Mean ingate velocity = total flow rate ÷ total ingate area. Poured metal volume = casting weight ÷ casting yield ÷ density (same basis as the Gating System Design calculator; it includes the metal of risers and runners).',
 
   /* ---- 动态 key：浇注系统类型的显示名与说明（SYSTEM_TYPE） ---- */
   '封闭式': 'Pressurized',
@@ -2305,7 +2318,6 @@ export default {
   "设计出品率": "Design yield",
   "整模冒口重（假设每腔一套）": "Mould riser weight (assumes one set per cavity)",
   "暂不能给出（核心没有独立的浇道实重）": "Cannot be given yet (the core has no independent gating weight)",
-  "内浇道厚度/个数、横浇道厚度/条数、排气孔直径在「结果页 → 经典浇注系统设计」中调整（看到总面积后再改，长度/孔数会自动重算）。排气规则：总排气面积 1.5~4 倍 S直；圆孔直径 3~10 mm（随壁厚）；方片厚度 ≤ 铸件壁厚。": "Ingate thickness/count, runner thickness/count and vent-hole diameter are adjusted in \"Results → Classic Gating System Design\" on the results page (change them after seeing the total area; lengths/hole count recalculate automatically). Vent rule: total vent area 1.5–4 × sprue area; round-hole diameter 3–10 mm (by wall thickness); square-sheet thickness ≤ casting wall thickness.",
   "企业标准：总排气面积为直浇道的 1.5~4 倍；圆孔直径 3~10 mm（随壁厚），方片厚度 ≤ 铸件壁厚。": "Company standard: total vent area is 1.5–4 × the sprue area; round-hole diameter 3–10 mm (by wall thickness); square-sheet thickness ≤ casting wall thickness.",
   "默认使用自动/参考值；只有确认需要人工修正时才改上一个输入框。": "The automatic/reference value is used by default; change the input above only when you are sure a manual correction is needed.",
 
@@ -2403,7 +2415,6 @@ export default {
   "来源：STL 热结检测（最大热结 H1）——自动估计值，尚需核对。": "Source: STL hotspot detection (largest hotspot H1) — automatic estimate; review required.",
   "检出多个热结时，其余热结需分别勾选后才参与冒口设计；当前值尚未验证适用于所有几何，请核对热节壁厚后确认。": "When multiple hotspots are detected, the others participate only after being ticked individually. This value has not been validated for all geometries; verify the hotspot wall thickness before confirming.",
   "几何量由 STL 自动识别：": "Geometry is detected from the STL: ",
-  "内浇道 / 横浇道 / 排气在「结果页 → 经典浇注系统设计」中调整（长度 / 孔数自动重算）。": "Ingate / runner / vent are adjusted in Results → Classic Gating System Design (length / hole count recalculate automatically).",
   "排气规则": "Venting rules",
   "总排气面积 1.5~4 倍 S直；圆孔直径 3~10 mm（随壁厚）；方片厚度 ≤ 铸件壁厚。": "Total vent area 1.5–4× the sprue area; round-hole diameter 3–10 mm (by wall thickness); square-sheet thickness ≤ casting wall thickness.",
   "STL 只能给出几何，识别不出材料；未指定时无法计算密度/重量。": "STL provides geometry only and cannot identify the material; without it, density/weight cannot be calculated.",
@@ -2546,8 +2557,6 @@ export default {
   "面积校核": "Area check",
   "无法计算：缺少有效的横浇道目标截面积": "Cannot calculate: no valid runner target section area",
   "开放式默认扁梯形、封闭式默认高梯形；可手动切换。不同截面的流动性能并不相同。": "Open systems default to the flat trapezoid and closed systems to the tall trapezoid; you can switch manually. Different sections do not have identical flow performance.",
-  "内浇口总数（整模，全部铸件合计）": "Total ingate count (whole mould, all castings)",
-  "内浇口总数为整套浇注系统中所有铸件的内浇口数量合计。": "The total ingate count is the sum of ingates for all castings in the complete gating system.",
   "补缩效率按形状固定（当前算法采用的模型系数，不可编辑）；详细数值见结果区的计算依据。": "Feeding efficiency is fixed by shape (a model coefficient used by the current algorithm and not editable); see the calculation basis in the results for the values.",
   "· 补缩效率：《铸造手册》第5卷典型值（当前算法固定，不可编辑）": "· Feeding efficiency: typical values from Casting Handbook Vol. 5 (fixed by the current algorithm; not editable)",
   "冒口顶部应保持开放并可靠通气，避免封顶。可设置压力锥（又称威廉锥），形成顶部热节；锥体高度参考取冒口总高的 1/4 及以上。具体结构应结合冒口形式与工艺条件确定，并通过铸造模拟或生产实践验证。": "Keep the riser top open and reliably vented to avoid a closed top. A pressure cone (Williams cone) may be used to form a hot top; the cone height is commonly taken as at least 1/4 of the total riser height. The actual design must match the riser type and process and be verified by simulation or production practice.",
@@ -2620,11 +2629,71 @@ export default {
   "下限取整后低于 M_N,min": "Lower bound is below M_N,min after rounding",
   "上限建议尺寸向上取整后 M_N = {a} mm > M_N,max = {b} mm；该尺寸不在参考范围内，需按上限复核。": "After rounding up, the upper-bound recommendation gives M_N = {a} mm > M_N,max = {b} mm. This size is outside the reference range; review it against the upper limit.",
   "下限建议尺寸回算后 M_N = {a} mm < M_N,min = {b} mm；请复核取整输入。": "The lower-bound recommendation gives M_N = {a} mm < M_N,min = {b} mm; please review the rounding inputs.",
-  "内浇道 / 横浇道 / 排气在「结果页 → 经典浇注系统设计」中调整（长度 / 孔数自动重算）；排气规则与浇注系统工程原则见结果页「详细信息」。": "Adjust the ingate / runner / venting under Results → Classic Gating System Design (length / hole count recalculate automatically). Venting rules and gating-system engineering principles are in Details on the results page.",
+  "内浇道 / 横浇道 / 排气在「结果页 → 浇注系统设计」中调整（长度 / 孔数自动重算）；排气规则与浇注系统工程原则见结果页「详细信息」。": "Adjust the ingate / runner / venting under Results → Gating System Design (length / hole count recalculate automatically). Venting rules and gating-system engineering principles are in Details on the results page.",
   "工程说明（不参与计算）": "Engineering notes (not used in calculations)",
   "说明性原则": "Descriptive principles",
   "预计浇铸重量": "Estimated pouring weight",
   "预计浇铸重量 G": "Estimated pouring weight G",
   "预计浇铸重量 G（÷ 出品率）": "Estimated pouring weight G (÷ yield)",
   "产品、联系与开源信息": "Product, contact and open-source information",
+  "① 结构工艺性": "① Processability",
+  "③ 浇注系统设计": "③ Gating System Design",
+  "③ 浇注系统": "③ Gating System",
+  "结果板块": "Result sections",
+  "按主体壁厚与 Hp 计算": "Calculated from main wall thickness and Hp",
+  "浇注时间 t（按主体壁厚与 Hp）": "Pouring time t (main wall thickness and Hp)",
+  "实际阻流截面（按实际截面积判定）": "Actual choke area (from actual section area)",
+  "仅用于浇注时间计算": "used only for pouring-time calculation",
+  "单条实际面积": "Actual area per runner",
+  "总实际面积": "Actual total area",
+  "参考面积按 S:R:G 确定；长度按（厚度 × 条数）反算，取 5 mm 档。": "Reference area is set by the S:R:G ratio; length is back-calculated from thickness × count in 5 mm steps.",
+  "按梯形面积公式计算，并对显示尺寸进行回算校核；未进行梯形流动仿真。": "Calculated from the trapezoid area formula and checked against the displayed dimensions; no trapezoidal flow simulation is performed.",
+  "自动匹配：开放→扁梯形，封闭→高梯形，其他→标准梯形；手动选择会保留。": "Automatic match: open → flat trapezoid; closed → tall trapezoid; other → standard trapezoid. Manual selection is retained.",
+  "内浇道数量（整模合计）": "Ingate count (whole mould)",
+  "推荐：厚 {v} mm（主体壁厚÷3）· 2~3 个；当前为圆形内浇道（由独立计算器设定）。": "Recommended: thickness {v} mm (main wall ÷ 3); 2–3 ingates; a round ingate is set in the standalone calculator.",
+  "推荐：厚 {v} mm（主体壁厚÷3）· 2~3 个；长度按阻流面积反算，取 5 mm 档。": "Recommended: thickness {v} mm (main wall ÷ 3); 2–3 ingates; length is back-calculated from the choke area in 5 mm steps.",
+  "内浇道数量为整套浇注系统中所有铸件的内浇道数量合计。": "The ingate count is the total number of ingates for all castings in the complete gating system.",
+  "排气面积比 {v} 倍不在企业标准 1.5~4 倍内；请调整排气孔直径（孔数自动重算）。": "Vent area ratio {v}× is outside the plant standard 1.5–4×; adjust the vent-hole diameter (hole count is recalculated automatically).",
+  "低于目标区间（可保留）": "Below the target range (may be retained)",
+  "本材质不设目标速度，仅显示计算值": "No target velocity is set for this material; calculated value only",
+  "梯形横浇道：目标总面积 A_run 按条数均分得到单条目标面积；尺寸按梯形面积公式反算，并用最终显示尺寸回算校核。阻流位置/实际面积比按实际总截面积重算；未进行梯形流动仿真，不能把矩形流动校核视为梯形流动的等价验证。": "Trapezoidal runner: the target total area A_run is divided by the runner count to obtain the target area per runner; dimensions are back-calculated from the trapezoid area formula and checked against the final displayed dimensions. Choke position and actual area ratio are recalculated from the actual total area; no trapezoidal flow simulation is performed, so the rectangular flow check is not an equivalent verification.",
+
+  /* ================= 垂直造型线 V2.1 ================= */
+  '说明': 'Notes',
+  '🎯 内浇口从哪进（全型各层相同）': '🎯 Ingate entry (same for all layers)',
+  '分层表（自上而下；A = 浇口杯液面 → 内浇口距离）': 'Layer table (top to bottom; A = pouring-cup level → ingate distance)',
+  '📐 浇注系统结构示意（编号与尺寸卡片对应；非实际型板）': '📐 Gating structure schematic (IDs match the cards; not the actual pattern layout)',
+  '尺寸卡片（F 编号 = 手册部位；状态区分正式/参考/未计算）': 'Dimension cards (F ID = manual location; formal / reference / not calculated)',
+  '金属液总重（配料参考）': 'Total liquid metal (for charge reference)',
+  '⌄ 分层计算明细': '⌄ Layer calculation details',
+  '⌄ 流道计算明细': '⌄ Runner calculation details',
+  '🧱 浇注系统': '🧱 Gating system',
+  '🔩 材料': '🔩 Material',
+  '⚖️ 单件铸件重量': '⚖️ Weight per casting',
+  '📐 最薄壁厚': '📐 Minimum wall thickness',
+  '依据': 'Basis',
+  '🏭 造型速度': '🏭 Molding rate',
+  '推荐浇注时间 t': 'Recommended pouring time t',
+  '📏 内浇口厚度 s': '📏 Ingate thickness s',
+  '＋ 加一层': '＋ Add layer',
+  "梯形横浇道：目标总面积按条数均分得到单条目标面积；尺寸按梯形面积关系反算并回算校核。阻流位置/实际面积比按最终实际总截面积重算（与现有 P51 面积判定同一规则）；本工具未建立梯形流动仿真，不能把矩形流动校核直接视为梯形的等价验证。": "Trapezoidal runner: the target total area is divided by the runner count to obtain the target area per runner. Dimensions are back-calculated from the trapezoid area relationship and checked by back-calculation. Choke position and actual area ratio are recalculated from the final actual total area (same P51 area rule). This tool does not provide a trapezoidal flow simulation, so the rectangular flow check cannot be treated as equivalent verification for trapezoids.",
+  "梯形横浇道：目标总面积按条数均分得到单条目标面积；尺寸按梯形面积关系反算，并用最终显示尺寸回算校核。阻流位置/实际面积比按实际总截面积重算；未进行梯形流动仿真，不能把矩形流动校核视为梯形流动的等价验证。": "Trapezoidal runner: the target total area is divided by the runner count to obtain the target area per runner; dimensions are back-calculated from the trapezoid area relationship and checked against the final displayed dimensions. Choke position and actual area ratio are recalculated from the actual total area; no trapezoidal flow simulation is performed, so the rectangular flow check is not equivalent verification for trapezoidal flow.",
+  "目标总面积": "Target total area",
+  "打开示意图": "Open schematic",
+  "中文示意图 · 原始几何与工程文字保留": "Chinese schematic · original geometry and engineering text retained",
+  "无法计算：请输入有效的“需要补缩位置的壁厚”（mm）": "Cannot calculate: enter a valid “wall thickness at feeding location” (mm)",
+  "计算采用壁厚 s": "Wall thickness used s",
+  "需要补缩位置的壁厚": "Wall thickness at feeding location",
+  "请输入壁厚": "Enter wall thickness",
+  "默认取 STL 主体壁厚；可改为实际补缩位置壁厚。": "Defaults to the STL main wall thickness; change it to the actual wall thickness at the feeding location if needed.",
+  "未获得默认壁厚，请输入实际补缩位置壁厚。": "No default wall thickness is available; enter the actual wall thickness at the feeding location.",
+  "板状 2s / 杆状 1.2s 为单侧经验参考，仅适用于相应板/杆截面与相应材料、工艺条件；经验参考不等同正式补缩设计判据。知识库中的 Pellini 4.5T 口径可能不同，本卡保留现有公式，待单独复核。": "The 2s plate / 1.2s bar values are one-sided empirical references, applicable only to the corresponding plate/bar section and material/process conditions; they are not a formal feeding-design criterion. The Pellini 4.5T basis in the knowledge base may differ; this card retains the existing formula pending separate review.",
+  "此输入只在本参考卡生效，不写入 CastingProject，不改变 process.wallUsed，也不影响冒口尺寸、浇注时间或其他计算结果。": "This input applies only to this reference card. It is not written to CastingProject, does not change process.wallUsed, and does not affect riser dimensions, pouring time, or other calculation results.",
+  "展开查看工艺示意": "Expand schematic",
+  "点击查看大图": "Click to open the large view",
+  "查看大图 / 下载 SVG": "Large view / download SVG",
+  "经验参考，需结合材料、连接和工艺复核。": "Empirical reference only; confirm against material, connection, and process.",
+  "显示热节": "Show hotspots",
+  "只隐藏热节显示，不改变热节数据和计算结果": "Hide hotspot markers only; hotspot data and calculation results are unchanged",
+  "铸件净重（用于单件出品率参考；不参与冒口尺寸计算）": "Casting net weight (single-part yield reference only; does not affect riser sizing)",
 };

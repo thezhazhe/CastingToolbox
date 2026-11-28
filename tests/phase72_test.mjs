@@ -106,7 +106,7 @@ const rawTests = [
       // 来源标签（§十一：enum 不变，只译显示）
       for (const k of ['STL 自动', '用户输入', '自动计算', '用户修改', '工程参考']) assert(i18n.t(k) !== k, `来源标签「${k}」已译（→ ${i18n.t(k)}）`);
       // 结果中心六项
-      assert(i18n.t('经典浇注系统设计') === 'Classic Gating System Design', '经典浇注系统 → Gating System Design 口径');
+      assert(i18n.t('浇注系统设计') === 'Gating System Design', '浇注系统设计 → Gating System Design 口径');
       // 警告/状态（§十三）
       assert(/No hotspot candidate detected/.test(i18n.t('未检出热结候选（未达检出阈值；不排除复杂结构/薄特征超采样能力）')), '未检出热结候选 → No hotspot candidate detected');
       i18n.setLocale('zh-CN');
@@ -329,7 +329,7 @@ const rawTests = [
       const cEn2 = stub();
       renderResultsCenter(cEn2, results, { ctx: {}, active: 'gating' });
       const en2 = cEn2.innerHTML;
-      assert(/③ Classic Gating System Design/.test(en2), '英文：③ 经典浇注系统');
+      assert(/③ Gating System Design/.test(en2), '英文：③ 浇注系统设计');
       assert(/Choke area A/.test(en2), '英文：阻流截面 A');
       assert(!/undefined/.test(en2), '浇注页英文渲染无 undefined');
       i18n.setLocale('zh-CN');

@@ -360,7 +360,7 @@ try {
   check('结果生成（默认页 = ① 铸件结构工艺性）', !!p1 && p1.includes('铸造工艺性'), (p1 || '').slice(0, 30));
   const navTxt = await evalJs(`document.querySelector('#dc_resultNav')?.textContent || ''`);
   check('结果导航三页（77.txt 五：工艺性/冒口/浇注）',
-    ['铸件结构工艺性', '冒口设计', '经典浇注系统'].every(k => navTxt.includes(k)) && !navTxt.includes('出品率'), navTxt.slice(0, 60));
+    ['铸件结构工艺性', '冒口设计', '浇注系统设计'].every(k => navTxt.includes(k)) && !navTxt.includes('出品率'), navTxt.slice(0, 60));
   const p1Txt = p1.slice(0, 4000);
   check('工艺性卡片 · 最小壁厚建议（灰铁档 3~4）', p1Txt.includes('3~4'));
   check('工艺性卡片 · 拔模参考（JB/T 5105）', p1Txt.includes('JB/T 5105-2022'));
@@ -385,7 +385,7 @@ try {
   // ③ 浇注页（Page3）
   await evalJs(`document.querySelector('#dc_resultNav [data-nav="gating"]').click()`); await wait(300);
   const p3 = await evalJs(`document.querySelector('#dc_resultActive')?.textContent || ''`);
-  check('③ 经典浇注系统页（关键尺寸）', p3.includes('经典浇注系统') && p3.includes('直浇道') && p3.includes('内浇道'));
+  check('③ 浇注系统设计页（关键尺寸）', p3.includes('浇注系统设计') && p3.includes('直浇道') && p3.includes('内浇道'));
   check('③ 结果页不含示意图（已移入参数区 ② 浇注参数）', await evalJs(`!document.querySelector('#dc_resultActive svg')`));
   check('③ 详细计算折叠（奥赞/企业口径）', p3.includes('详细计算过程'));
   check('③ 浇道总截面积齐全（直/横/内/排气；77.txt 六）',

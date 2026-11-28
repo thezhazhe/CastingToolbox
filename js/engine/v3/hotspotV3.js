@@ -29,6 +29,20 @@ import { V3_DEFAULTS } from './configV3.js';
  *   metrics, audit:[], debug
  * }}
  */
+
+/** PHASE187 C+floor：raw_peak 钳制在 [d/3, d]；无效输入回落 fallback。 */
+export function cFloorDesign(raw, d, fallback = 0) {
+  if (!Number.isFinite(raw) || !Number.isFinite(d) || d <= 0) return fallback;
+  return Math.min(d, Math.max(raw, d / 3));
+}
+
+/** 已接受热点：在同一细化峰点计算正式设计 Mc（C+floor）。 */
+function designModulusAt(field, sample, pt, fallback) {
+  const raw = field && field.A && field.A[pt] > 1e-9 ? field.V[pt] / field.A[pt] : null;
+  const dist = sample && sample.dists ? sample.dists[pt] : null;
+  return { rawPeakModulus: raw, peakDistance: dist, designModulus: cFloorDesign(raw, dist, fallback) };
+}
+
 export function analyzeHotspotsV3(mesh, geometry, opts = {}) {
   const o = { ...V3_DEFAULTS, ...opts };
   const t0 = Date.now();
@@ -75,8 +89,8 @@ export function analyzeHotspotsV3(mesh, geometry, opts = {}) {
   const uniform = isUniformCoarse(coarsePeaks, coarse, bounds, metrics, o);
   if (uniform || !coarsePeaks.length) {
     return {
-      status: HS_STATUS.NO_HOTSPOT, reason: HS_REASON.NO_CANDIDATE, hotspots: [], metrics, audit: [],
-      debug: withElapsed({ coarse: { gs: coarse.gs, vs: coarse.vs, estMinWall: coarse.estMinWall, pts: coarse.pts.length, stride: coarse.stride, maxM: coarseField.maxM, meanM: coarseField.meanM, peaks: coarsePeaks.length, uniform: uniform || !coarsePeaks.length, scanMs: coarse.scanMs, fieldMs: coarseField.ms, thin: coarse.thin } }, t0),
+      status: HS_STATUS.NO_HOTSPOT, reason: uniform ? HS_REASON.UNIFORM : HS_REASON.NO_CANDIDATE, hotspots: [], metrics, audit: [],
+      debug: withElapsed({ coarse: { gs: coarse.gs, vs: coarse.vs, estMinWall: coarse.estMinWall, pts: coarse.pts.length, stride: coarse.stride, maxM: coarseField.maxM, meanM: coarseField.meanM, peaks: coarsePeaks.length, uniform: !!uniform, noCandidates: !coarsePeaks.length, scanMs: coarse.scanMs, fieldMs: coarseField.ms, thin: coarse.thin } }, t0),
     };
   }
 
@@ -204,6 +218,7 @@ export function analyzeHotspotsV3(mesh, geometry, opts = {}) {
       hotspotId: hotspots.length + 1,
       position: rep,
       peakModulus: p.M,
+      ...designModulusAt(p.refField, p.ref, p.pt, p.M),
       normalizedModulus: normM,
       regionVolume: region.volume,
       regionArea: region.regionArea,
@@ -284,8 +299,8 @@ export async function analyzeHotspotsV3Sliced(mesh, geometry, opts = {}, yieldFn
   const uniform = isUniformCoarse(coarsePeaks, coarse, bounds, metrics, o);
   if (uniform || !coarsePeaks.length) {
     return {
-      status: HS_STATUS.NO_HOTSPOT, reason: HS_REASON.NO_CANDIDATE, hotspots: [], metrics, audit: [],
-      debug: withElapsed({ coarse: { gs: coarse.gs, vs: coarse.vs, estMinWall: coarse.estMinWall, pts: coarse.pts.length, stride: coarse.stride, maxM: coarseField.maxM, meanM: coarseField.meanM, peaks: coarsePeaks.length, uniform: uniform || !coarsePeaks.length, scanMs: coarse.scanMs, fieldMs: coarseField.ms, thin: coarse.thin } }, t0),
+      status: HS_STATUS.NO_HOTSPOT, reason: uniform ? HS_REASON.UNIFORM : HS_REASON.NO_CANDIDATE, hotspots: [], metrics, audit: [],
+      debug: withElapsed({ coarse: { gs: coarse.gs, vs: coarse.vs, estMinWall: coarse.estMinWall, pts: coarse.pts.length, stride: coarse.stride, maxM: coarseField.maxM, meanM: coarseField.meanM, peaks: coarsePeaks.length, uniform: !!uniform, noCandidates: !coarsePeaks.length, scanMs: coarse.scanMs, fieldMs: coarseField.ms, thin: coarse.thin } }, t0),
     };
   }
 
@@ -378,6 +393,7 @@ export async function analyzeHotspotsV3Sliced(mesh, geometry, opts = {}, yieldFn
       hotspotId: hotspots.length + 1,
       position: rep,
       peakModulus: p.M,
+      ...designModulusAt(p.refField, p.ref, p.pt, p.M),
       normalizedModulus: normM,
       regionVolume: region.volume,
       regionArea: region.regionArea,

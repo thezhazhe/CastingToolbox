@@ -185,13 +185,13 @@ export const tests = [
 
   /* ================= 二、左下角 Support / Resources ================= */
   {
-    name: '98-H 版本元数据 V2.0.0：唯一来源 + 关于弹窗中英 + package/manifest/bat 一致；侧栏同版本',
+    name: '98-H 版本元数据 V2.1.0：唯一来源 + 关于弹窗中英 + package/manifest/bat 一致；侧栏同版本',
     fn: () => {
       assert(/^\d+\.\d+\.\d+$/.test(VERSION), `version.js 仍为语义化版本（实际 ${VERSION}）`);
-      assert(VERSION === '2.0.0', `本次发布版本应为 2.0.0（实际 ${VERSION}）`);
+      assert(VERSION === '2.1.0', `本次发布版本应为 2.1.0（实际 ${VERSION}）`);
       assert(VERSION_LABEL === 'v' + VERSION, 'VERSION_LABEL = v + VERSION');
       const html = read('index.html');
-      // V2.0.0 正式版：侧栏显示与 version.js 相同的发布版本。
+      // V2.1.0 正式版：侧栏显示与 version.js 相同的发布版本。
       assert(html.includes(`<b id="appVersion">${VERSION_LABEL}</b>`), `侧栏显示 ${VERSION_LABEL}`);
       assert(html.includes(`<b>版本：</b>${VERSION_LABEL} `), `关于弹窗静态版本 = ${VERSION_LABEL}`);
       assert(read('js/i18n/zh-CN.js').includes(`<b>版本：</b>${VERSION_LABEL} `), '中文词条表版本');
@@ -235,10 +235,12 @@ export const tests = [
       assert(!/\.sf-author\s*\{/.test(css), 'app.css 不应再保留 .sf-author 特例');
       const rule = css.match(/\.sf-line,\s*\.sf-linkline\s*\{([^}]*)\}/);
       assert(rule, '应有统一的 .sf-line/.sf-linkline 信息项规则');
-      assert(/font-size:\s*\.72rem/.test(rule[1]), '统一字号 .72rem');
-      assert(/font-weight:\s*600/.test(rule[1]), '统一字重 600');
-      assert(/\.sf-about\s*\{[^}]*font-size:\s*\.72rem/.test(css), '信息区基准字号应与信息项一致');
-      console.log('      所有信息项统一为 .72rem / 600；无 sf-author 特例');
+      assert(/font-size:\s*\.7rem/.test(rule[1]), '统一字号 .7rem');
+      assert(/font-weight:\s*500/.test(rule[1]), '统一字重 500');
+      assert(/\.sf-about\s*\{[^}]*font-size:\s*\.7rem/.test(css), '信息区基准字号应与信息项一致');
+      const titleRule = css.match(/\.sf-group-title\s*\{([^}]*)\}/);
+      assert(titleRule && /font-size:\s*\.8rem/.test(titleRule[1]), '分区标题字号应明显大于正文');
+      console.log('      所有信息项统一为 .7rem / 500；分区标题 .8rem；无 sf-author 特例');
     },
   },
   {

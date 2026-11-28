@@ -10,13 +10,16 @@ import { pourTimeReference } from '../../calcs/pourTimeTable.js';
 import { recommendPourTemp } from '../../calcs/pourTemp.js';
 import { prefillMaterial } from '../context.js';
 import { renderNextSteps } from './nextSteps.js';
-import { saveFile } from '../download.js';
+import { saveFile, reportFileName } from '../download.js';
+import { VERSION_LABEL } from '../version.js';
+import { reportDocument, reportInline, reportSection, printReportDocument } from './reportTemplate.js';
 import { checkNum, firstErr } from './numcheck.js';
 import { installExampleTags } from './exampleTag.js';
 // PHASE 72（80.txt §八）：核心计算器 UI 中英双语（公式/变量/单位/报告正文不动）
 import { t as tr } from '../i18n/index.js';
 import { RUNNER_SECTIONS, defaultTrapezoidKind, applyRunnerSection, runnerSectionNote } from './gatingReference.js';
 import { setRecompute } from '../i18n/viewState.js';
+import { figureAccordion } from './processFigures.js';
 
 /* PHASE 72：属性值转义（title 等；i18n 文案可能含引号） */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -169,16 +172,18 @@ export function renderGating(container, calc) {
           <div class="f-row"><select class="field-select" id="g_gateShape">${['方形', '圆形'].map(k => `<option value="${k}">${tr(k)}</option>`).join('')}</select><span class="f-unit" style="width:auto" id="g_gateShapeHint"></span></div>
         </div>
         <div class="field-grid2">
-          <div class="field"><label class="field-label">🔢 ${tr('内浇口总数（整模，全部铸件合计）')}</label><div class="f-row"><input class="field-input" type="number" id="g_gc" value="${DEFAULTS.gc}" step="1" min="1"><span class="f-unit">${tr('个')}</span></div></div>
+          <div class="field"><label class="field-label">🔢 ${tr('内浇道数量（整模合计）')}</label><div class="f-row"><input class="field-input" type="number" id="g_gc" value="${DEFAULTS.gc}" step="1" min="1"><span class="f-unit">${tr('个')}</span></div></div>
           <div class="field" id="g_gtField"><label class="field-label">📐 ${tr('厚度')}</label><div class="f-row"><input class="field-input" type="number" id="g_gt" value="${DEFAULTS.gt}" step="0.5" min="0"><span class="f-unit">mm</span></div></div>
         </div>
-        <div class="field-hint" style="margin-top:4px">${tr('内浇口总数为整套浇注系统中所有铸件的内浇口数量合计。')}</div>
+        <div class="field-hint" style="margin-top:4px">${tr('内浇道数量为整套浇注系统中所有铸件的内浇道数量合计。')}</div>
         <div class="results gcards" style="margin-top:8px">
           <div class="rrow" id="g_ig_len"><span class="rl">📏 ${tr('推荐长度')}</span><span class="rv">—</span></div>
           <div class="rrow" id="g_ig_dia" style="display:none"><span class="rl">⭕ ${tr('推荐直径')}</span><span class="rv">—</span></div>
           <div class="rrow" id="g_ig_tube" style="display:none"><span class="rl">🧱 ${tr('瓷管建议')}</span><span class="rv">—</span></div>
           <div class="rrow" id="g_ig_area"><span class="rl">📐 ${tr('实际总面积')}</span><span class="rv">—</span></div>
         </div>
+        ${figureAccordion('fig1')}
+        ${figureAccordion('fig2')}
         <!-- 155 §3.2：工程原则属于 P2，默认折叠；不再占据输入区主体。 -->
         <details class="sc-fold"><summary>ⓘ ${tr('工程原则 · 内浇口速度')}</summary><div class="field-hint">${tr(ENG_NOTES.gateVel)}</div></details>
         <div class="divider"></div>
@@ -199,14 +204,15 @@ export function renderGating(container, calc) {
           <div class="rrow" id="g_rr_area"><span class="rl">📐 ${tr('实际总面积')}</span><span class="rv">—</span></div>
         </div>
         <div class="results gcards" style="margin-top:8px" id="g_runnerTrapResults" hidden>
-          <div class="rrow" id="g_tr_top"><span class="rl">📐 ${tr('上底 a')}</span><span class="rv">—</span></div>
-          <div class="rrow" id="g_tr_bottom"><span class="rl">📐 ${tr('下底 2a')}</span><span class="rv">—</span></div>
-          <div class="rrow" id="g_tr_h"><span class="rl">📏 ${tr('高 h')}</span><span class="rv">—</span></div>
+          <div class="rrow" id="g_tr_top"><span class="rl">📐 ${tr('上底')}</span><span class="rv">—</span></div>
+          <div class="rrow" id="g_tr_bottom"><span class="rl">📐 ${tr('下底')}</span><span class="rv">—</span></div>
+          <div class="rrow" id="g_tr_h"><span class="rl">📏 ${tr('高')}</span><span class="rv">—</span></div>
           <div class="rrow" id="g_tr_each"><span class="rl">📐 ${tr('单条实际 / 目标')}</span><span class="rv">—</span></div>
           <div class="rrow" id="g_tr_total"><span class="rl">📐 ${tr('总实际 / 目标')}</span><span class="rv">—</span></div>
           <div class="rrow" id="g_tr_check"><span class="rl">✅ ${tr('面积回算校核')}</span><span class="rv">—</span></div>
         </div>
         <div class="field-hint" id="g_runnerTrapNote" hidden>${runnerSectionNote()}</div>
+        ${figureAccordion('fig3')}
         <details class="sc-fold"><summary>ⓘ ${tr('工程原则 · 横浇道与转弯')}</summary><div class="field-hint">${tr(ENG_NOTES.runner)}<br>${tr(ENG_NOTES.turn)}</div></details>
         <div class="divider"></div>
         <div class="group-title">⬇️ ${tr('直浇道（自动）')}</div>
@@ -214,6 +220,7 @@ export function renderGating(container, calc) {
           <div class="rrow" id="g_sp_dia"><span class="rl">⭕ ${tr('推荐直径（1根圆形）')}</span><span class="rv">—</span></div>
           <div class="rrow" id="g_sp_area"><span class="rl">📐 ${tr('实际截面积')}</span><span class="rv">—</span></div>
         </div>
+        ${figureAccordion('fig6')}
         <details class="sc-fold"><summary>ⓘ ${tr('工程原则 · 直浇道')}</summary><div class="field-hint">${tr(ENG_NOTES.sprue)}</div></details>
         <div class="divider"></div>
         <div class="group-title">💭 ${tr('排气（自动生成，无需填写）')}</div>
@@ -247,6 +254,7 @@ export function renderGating(container, calc) {
         <div class="report-body" id="g_reportBody"></div>
         <div class="modal-actions">
           <button class="btn btn-ghost" id="g_reportCopy" style="flex:1">📋 ${tr('复制文本')}</button>
+          <button class="btn btn-ghost" id="g_reportPrint" style="flex:1">🖨️ ${tr('打印')}</button>
           <button class="btn btn-primary" id="g_reportDl" style="flex:1">⬇️ ${tr('下载报告')}</button>
         </div>
       </div>
@@ -425,7 +433,7 @@ export function renderGating(container, calc) {
       checkNum(q('#g_Ho').value, { label: 'Ho（内浇道至上箱面）', gt: 0, required: true }),
       checkNum(q('#g_ph').value, { label: '产品高度（浇注向）', gt: 0, required: true }),
       checkNum(q('#g_rh').value, { label: 'RH（冒口顶面高出铸件顶面）', min: 0 }),      // 无冒口填 0 合法
-      checkNum(q('#g_gc').value, { label: '内浇口总数（整模，全部铸件合计）', min: 0, int: true }),
+      checkNum(q('#g_gc').value, { label: '内浇道数量（整模合计）', min: 0, int: true }),
       checkNum(q('#g_gt').value, { label: '内浇道厚度', min: 0 }),
       checkNum(q('#g_rc').value, { label: '矩形横浇道条数', min: 0, int: true }),
       checkNum(q('#g_rt').value, { label: '矩形横浇道厚度', min: 0 }),
@@ -753,7 +761,7 @@ export function renderGating(container, calc) {
         set('#g_tr_each', `${fmt(rs.actualEach, 2)} / ${fmt(rs.targetEach, 2)} mm²`);
         set('#g_tr_total', `${fmt(rs.actualTotal, 0)} / ${fmt(rs.targetTotal, 0)} mm²`, r.Fr_act >= r.A_run ? 'ok' : 'warn');
         set('#g_tr_check', `(${tr('上底')} + ${tr('下底')}) × ${tr('高')} ÷ 2 = ${fmt(rs.actualEach, 2)} mm² × ${rs.count} = ${fmt(rs.actualTotal, 2)} mm²`, 'ok');
-        q('#g_tr_total')?.querySelector('.rv') && (q('#g_tr_total').querySelector('.rv').title = `${tr('目标总面积 A_run')} ${fmt(r.A_run, 0)} mm²`);
+        q('#g_tr_total')?.querySelector('.rv') && (q('#g_tr_total').querySelector('.rv').title = `${tr('目标总面积')} ${fmt(r.A_run, 0)} mm²`);
       }
     } else {
       set('#g_rr_len', r.rc > 0 && r.rt > 0 ? `${r.L_r} mm（${tr('厚')}${r.rt}×${tr('长')}${r.L_r}×${r.rc}${tr('条')}）` : tr('条数/厚度=0'));
@@ -800,35 +808,60 @@ export function renderGating(container, calc) {
     if (det) det.open = hardIssues > 0 || r.vState === 'high' || r.r7Exceed || !(r.vr >= 1.5 && r.vr <= 4);
   }
 
+  const reportMetaFor = (r) => [
+    `生成时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`,
+    `Casting Toolbox ${VERSION_LABEL}`,
+    `材质：${r.mat}`,
+  ];
+
   function buildReportHtml() {
     if (!lastResult) return '';
     const r = lastResult;
     const dy = (r.ya != null ? r.ya : r.yv);
-    const now = new Date().toLocaleString('zh-CN', { hour12: false });
-    const t = (label, val) => `<tr><td style="width:38%">${label}</td><td>${val}</td></tr>`;
     const rs = r.runnerSection;
+    const t = (label, val) => `<tr><td>${esc(label)}</td><td>${val}</td></tr>`;
     const runnerTxt = rs?.isTrapezoid
-      ? `${rs.count}条×上底${fmt(rs.top, 2)}×下底${fmt(rs.bottom, 2)}×高${fmt(rs.height, 2)}mm = ${fmt(rs.actualTotal, 0)}mm²（目标${fmt(rs.targetTotal, 0)}）`
-      : `${r.rc}条×厚${r.rt}mm×长${r.L_r}mm = ${fmt(r.Fr_act, 0)}mm²（参考${fmt(r.A_run, 0)}）`;
-    return `
-      <h2>🏗️ 铸造浇注系统设计计算记录</h2>
-      <p class="meta">生成时间：${now} · 材质 ${r.mat}</p>
-      <h3>一、基本参数（输入）</h3>
-      <table>${t('单件毛重', `${r.pw} Kg`)}${t('一模件数', `${r.cav} 件`)}${t('产品壁厚', `${r.wall} mm`)}${t('预估出品率', `${fmt(dy, 1)}%`)}${t('浇注方向', r.pos)}${t('Ho', `${r.Ho} mm`)}${t('产品高度', `${r.ph} mm`)}${t('RH（冒口顶面高出铸件顶面）', `${r.rh} mm`)}${t('比例预设', `${r.ratioKey || '自定义'} · S直:S横:S内 = ${fmt(r.s_r, 2)}:${fmt(r.r_r, 2)}:${fmt(r.g_r, 2)}`)}</table>
-      <h3>二、自动计算结果</h3>
-      <table>${t('密度 ρ', `${r.rho} kg/dm³`)}${t('材质系数 f', r.fc)}${t('铸件质量 W_c（P47 公式 W）', `${fmt(r.castingMass, 2)} Kg`)}${t('浇注重量 G（奥赞/流量）', `${fmt(r.G, 2)} Kg`)}${t('C = ph + RH', `${fmt(r.Cmm, 2)} mm`)}${t('Hb 水口盆高度', `${r.Hb} mm`)}${t('Hp 平均静压头', `${fmt(r.Hp, 4)} mm`)}${t('fv 流速系数', r.fv)}${t('浇注时间 t', `${fmt(r.t, 4)} s`)}${t('阻流截面 A_choke', `${fmt(r.A, 2)} mm²`)}</table>
-      <h3>三、浇注系统尺寸</h3>
-      <table>${t('瓶颈位置', r.cp)}${t('内浇道', `${r.gc}个×厚${r.gt}mm×长${r.L_g}mm = ${fmt(r.Fg, 0)}mm²（奥赞参考${fmt(r.A_gt, 0)}${r.A_rec > r.A_gt ? `→推荐${fmt(r.A_rec, 0)}` : ''}）`)}${t('横浇道', runnerTxt)}${t('直浇道', `⌀${r.D_sp}mm = ${fmt(r.Fs_act, 0)}mm²（参考${fmt(r.A_sp, 0)}）`)}${t('内浇口平均流速', `${fmt(r.vFinal, 3)} m/s ${r.vState === 'rec' ? '✅推荐' : r.vState === 'high' ? '⚠️偏高' : r.vState === 'low' ? 'ℹ️偏低' : '—'}`)}${t('目标流速', r.vTarget ? `${r.vTarget} m/s${r.vTargetLo ? `（${r.vTargetLo}~${r.vTargetHi}）` : `（≤${r.vTargetHi}）`}` : '无（铸钢/铜）')}${t('推荐内浇口总面积', `${fmt(r.A_rec, 0)} mm²${r.A_rec > r.A_gt ? `（放大×${fmt(r.A_rec / Math.max(1, r.A_gt), 2)}）` : '=参考'}`)}${t('排气面积比', `${fmt(r.vr, 2)} 倍 ${r.vr_ok ? '✓' : '✗'}`)}${t('设计出品率（按输入预估反推）', `${fmt(r.ya, 1)}%`)}</table>
-      ${rs?.isTrapezoid ? `<div style="font-size:.78rem;color:#6b7280;line-height:1.8;margin:6px 0">梯形横浇道：A_run 为全部横浇道目标总面积，按条数均分后反算单条尺寸；实际总截面由最终显示尺寸回算。阻流位置/面积比按实际总截面积重算（P51 面积判定同规则）；未进行梯形流动仿真。</div>` : ''}
-      <h3>四、综合判定</h3>
-      <p style="font-weight:700;color:${r.allOk ? '#059669' : '#DC2626'}">${r.allOk ? '✅ 设计合理 · 参数合格' : '⚠️ 需优化 · 建议调整参数'}</p>
-      ${r.sugs.filter(s => !s.startsWith('✅')).map(s => `<div style="padding:6px 12px;margin:5px 0;background:#FFFBEB;color:#D97706;border-radius:6px;font-size:.82rem;border-left:3px solid #D97706">${s}</div>`).join('')}
-      <h3>五、公式参考</h3>
-      <table>${t('t 灰铁', 'W≤450kg：T=0.70×(1.41+t/14.59)×√W；W>450kg：T=0.70×(1.236+t/16.65)×∛W')}${t('t 球铁', 'T=K₁×√W；K₁ 按壁厚分档：t<10→2.080 / 10≤t≤25→2.670 / t>25→2.970')}${t('t 铸钢', 'T=(2.4335−0.3953×lgW)×√W（不依赖壁厚）')}${t('t 铝/铜', 'Dietert：T=f×(√W+∛(t·W/5))×2/3，f=1.20(铝)/0.90(铜)')}${t('阻流截面 A', 'A = 71.47×G/(ρ×t×fv×√Hp)×100 [mm²]  奥赞（t 取上表分派结果）')}${t('内浇口平均速度', 'v_final=Q/A_rec；Q=G/(ρ·t)；A_rec=max(A_gt, 1000·G/(ρ·t·v_target))；v_target：灰铁≤1.0 / 球铁 0.45 / 铝 0.45 m/s（48-B 设计目标，铸钢/铜无目标）')}${t('Hp 顶注', 'Hp = Ho+Hb/2−rh²/(2C)')}${t('Hp 中注', 'Hp = Ho+Hb/2−(P+rh)²/(2C)（企业 Excel 原式，PHASE 28.3-B）')}${t('Hp 底注', 'Hp = (Ho+Hb)/2')}${t('流速校核', `v = 10×G/(t×ρ×F/100) [m/s] ${r.rd.type}式 ≤ ${r.vLimit}（企业经验标准，PHASE 28.3-C）`)}${t('排气比', 'S出/S直 ≥ 1.5')}</table>`;
+      ? `${fmt(rs.count, 0)} 条 × 上底 ${fmt(rs.top, 2)} × 下底 ${fmt(rs.bottom, 2)} × 高 ${fmt(rs.height, 2)} mm；实际 ${fmt(rs.actualTotal, 0)} mm² / 目标 ${fmt(rs.targetTotal, 0)} mm²`
+      : `${fmt(r.rc, 0)} 条 × 厚 ${fmt(r.rt, 0)} mm × 长 ${fmt(r.L_r, 0)} mm；实际 ${fmt(r.Fr_act, 0)} mm² / 参考 ${fmt(r.A_run, 0)} mm²`;
+    const judge = r.allOk
+      ? '✅ 设计合理 · 参数合格'
+      : r.sugs.some(s => String(s).startsWith('❌'))
+        ? '⚠️ 需优化 · 建议调整参数（存在必须处理项）'
+        : 'ℹ️ 设计可用 · 存在可选优化项（非强制修改）';
+    const vTxt = r.vTarget
+      ? `${r.vTarget} m/s${r.vTargetLo ? `（${r.vTargetLo}~${r.vTargetHi}）` : `（≤${r.vTargetHi}）`}`
+      : '无（铸钢/铜）';
+
+    const basic = reportSection('1. 浇注条件与基本输入', `<table>${t('材质', esc(r.mat))}${t('单件毛重', `${fmt(r.pw, 2)} kg`)}${t('一模件数', `${fmt(r.cav, 0)} 件`)}${t('产品壁厚', `${fmt(r.wall, 1)} mm`)}${t('预估出品率（输入）', `${fmt(dy, 1)}%`)}${t('浇注方向', esc(r.pos))}${t('Ho（内浇道至上箱面）', `${fmt(r.Ho, 0)} mm`)}${t('产品高度 ph', `${fmt(r.ph, 0)} mm`)}${t('RH（冒口顶面高出铸件顶面）', `${fmt(r.rh, 0)} mm`)}${t('比例预设', `${esc(r.ratioKey || '自定义')} · S直:S横:S内 = ${fmt(r.s_r, 2)} : ${fmt(r.r_r, 2)} : ${fmt(r.g_r, 2)}`)}</table>`);
+
+    const core = reportSection('2. 核心计算结果', `<table>${t('浇注重量 G', `${fmt(r.G, 2)} kg`)}${t('浇注时间 t', `${fmt(r.t, 2)} s`)}${t('阻流截面 A', `${fmt(r.A, 0)} mm²`)}${t('瓶颈位置', esc(r.cp || '—') + (r.rd?.type ? `（${esc(r.rd.type)}式）` : ''))}${t('直浇道 S', `⌀${fmt(r.D_sp, 0)} mm；实际 ${fmt(r.Fs_act, 0)} mm² / 参考 ${fmt(r.A_sp, 0)} mm²`)}${t('横浇道 R', runnerTxt)}${t('内浇道 G', `${fmt(r.gc, 0)} 个 × 厚 ${fmt(r.gt, 0)} mm × 长 ${fmt(r.L_g, 0)} mm；实际 ${fmt(r.Fg, 0)} mm² / 参考 ${fmt(r.A_gt, 0)} mm²${r.A_rec > r.A_gt ? `；推荐 ${fmt(r.A_rec, 0)} mm²` : ''}`)}${t('内浇口平均流速', `${fmt(r.vFinal, 3)} m/s ${r.vState === 'rec' ? '✅ 推荐' : r.vState === 'high' ? '⚠️ 偏高' : r.vState === 'low' ? 'ℹ️ 偏低' : ''}`)}${t('目标流速', vTxt)}${t('企业流速审核上限', `${fmt(r.vLimit, 1)} m/s`)}${t('排气面积比 S出/S直', `${fmt(r.vr, 2)} 倍 ${r.vr_ok ? '✅' : '⚠️'}（企业标准 1.5~4 倍）`)}</table>
+      ${rs?.isTrapezoid ? '<p class="rpt-muted">梯形横浇道：全部横浇道目标总面积按条数均分后反算单条尺寸；实际总截面由最终显示尺寸回算。阻流位置/面积比按实际总截面积重算；未进行梯形流动仿真，不能视为矩形流动校核的等价验证。</p>' : ''}`);
+
+    const judgeSection = reportSection('3. 综合判定与重要警告', `<div class="rpt-warning${r.allOk ? ' info' : ''}"><b>${judge}</b></div>${
+      r.sugs.filter(s => !String(s).startsWith('✅')).map(s => `<div class="rpt-warning${String(s).startsWith('❌') ? ' bad' : ''}">${esc(s)}</div>`).join('') || '<p class="rpt-muted">无必须处理项或可选优化提示。</p>'
+    }`);
+
+    const basis = reportSection('4. 计算依据（次级）', `<table>${t('材质系数 f', esc(r.fc ?? '—'))}${t('铸件质量 W_c', `${fmt(r.castingMass, 2)} kg`)}${t('C = ph + RH', `${fmt(r.Cmm, 2)} mm`)}${t('Hb 水口盆高度', `${fmt(r.Hb, 0)} mm`)}${t('Hp 平均静压头', `${fmt(r.Hp, 2)} mm`)}${t('fv 流速系数', fmt(r.fv, 3))}</table>
+      <div class="rpt-quote">阻流截面：A = 71.47 × G / (ρ × t × fv × √Hp) × 100。浇注时间按材质/重量分派；Hp 按顶注/中注/底注对应的企业公式计算；内浇口速度按 Q / A_rec 复核。完整公式与分档参数在本工具的计算核心中维护，本报告只保留影响判断的中间量。</div>
+      <p class="rpt-muted">本报告为浇注系统设计计算记录，不替代铸造模拟、首件验证和现场工艺复核。</p>`);
+
+    return `${basic}${core}${judgeSection}${basis}`;
   }
+
+  function buildReportDocument() {
+    if (!lastResult) return '';
+    const r = lastResult;
+    return reportDocument({
+      title: '铸造浇注系统设计计算记录',
+      subtitle: '独立计算器 · 浇注系统设计',
+      meta: reportMetaFor(r),
+      body: buildReportHtml(),
+    });
+  }
+
   const openReport = () => {
     if (!lastResult) { showToast('请先完成计算'); return; }
-    q('#g_reportBody').innerHTML = buildReportHtml();
+    q('#g_reportBody').innerHTML = reportInline({ meta: reportMetaFor(lastResult), body: buildReportHtml() });
     optSetChrome(false);   // 恢复弹窗固有标题/操作条（P50：opt 弹窗隐藏后不残留）
     q('#g_modal').hidden = false;
   };
@@ -837,7 +870,12 @@ export function renderGating(container, calc) {
   q('[data-close]').addEventListener('click', closeReport);
   q('#g_modal').addEventListener('click', (e) => { if (e.target === q('#g_modal')) closeReport(); });
   q('#g_reportDl').addEventListener('click', () => {
-    saveFile(`浇注系统计算记录_${Date.now()}.html`, `<html><head><meta charset="utf-8"><title>浇注系统计算记录</title><style>body{font-family:system-ui,sans-serif;color:#1f2937;font-size:13px;padding:24px}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #d1d5db;padding:5px 9px;text-align:left}th{background:#f3f4f6}td:first-child{width:38%;color:#6b7280}td:last-child{font-weight:600}</style></head><body>${buildReportHtml()}</body></html>`);
+    if (!lastResult) return;
+    saveFile(reportFileName(lastResult.mat || 'CastingToolbox', '浇注系统计算报告'), buildReportDocument());
+  });
+  q('#g_reportPrint').addEventListener('click', () => {
+    if (!lastResult) return;
+    if (!printReportDocument(buildReportDocument())) showToast(tr('无法打开打印窗口，请允许弹出窗口后重试'));
   });
   q('#g_reportCopy').addEventListener('click', () => {
     const plain = buildReportHtml().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();

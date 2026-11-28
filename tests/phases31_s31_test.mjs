@@ -234,7 +234,7 @@ export const tests = [
       const status = { k: 'ok', cls: '', text: '✓ 当前结果有效' };
       const html = buildWorkflowReport(results, { status, fileName: 's31.stl' });
       assert(!html.includes('undefined') && !html.includes('NaN'), '报告不得出现 undefined/NaN');
-      for (const key of ['0. 结果有效性', '✓ 当前结果有效', '3.5 铸件结构性检查',
+      for (const key of ['0. 报告摘要', '✓ 当前结果有效', '结构工艺性检查',
         'RH（冒口顶面高出铸件顶面）', '直浇道 S', '横浇道 R', '内浇道 G',
         '整模重量口径与出品率', '当前为工艺预估值',
         '单件 × 型腔数 ÷ 预估出品率', '待复核 / 风险']) {

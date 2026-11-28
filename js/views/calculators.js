@@ -18,7 +18,7 @@ import { markRelocalizable } from '../i18n/viewState.js';
 
 export function render(container, params = {}) {
   const { id } = params;
-  if (id) return renderDetail(container, getCalculator(id));
+  if (id) return renderDetail(container, getCalculator(id), params);
   return renderList(container);
 }
 
@@ -83,11 +83,11 @@ function renderList(container) {
 }
 
 /* ---- 详情：M1 接入真实表单 ---- */
-function renderDetail(container, calc) {
+function renderDetail(container, calc, params = {}) {
   if (!calc) { renderList(container); return; }
   // 有专用视图 → 使用；否则占位
   if (DEDICATED_VIEWS[calc.id]) {
-    DEDICATED_VIEWS[calc.id](container, calc);
+    DEDICATED_VIEWS[calc.id](container, calc, params);
     return;
   }
   container.innerHTML = `

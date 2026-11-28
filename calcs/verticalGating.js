@@ -81,33 +81,36 @@ export const M_INGATE = 0.5;   // DISA 算例取用值（6.11.3.1），保留为
 export const M_RUNNER = 0.7;
 
 /**
- * 内浇口损失/摩擦系数 M —— 国外铸造工程师现场经验区间（PHASE 70.1 接入）
+ * 内浇口损失/摩擦系数 M —— 现场工程经验，按【内浇口厚度 s】选择。
  *  ⚠️ 来源：ENGINEERING_REFERENCE（国外工程现场经验，非 DISA 原文、非标准、非理论公式）。
  *  ⚠️ 区间未按材质区分，V1 对全部材质套用（经验表适用对象未明示 —— 见 UNRESOLVED-U9）。
- * 壁厚边界（V1 固定规则，写入测试）：
- *   w < 3        → 0.25~0.30（最小档，含 <3mm 薄壁 —— 经验表仅"约 3mm"起，V1 保守并入）
- *   3 ≤ w < 5    → 0.30~0.38
- *   5 ≤ w < 7    → 0.38~0.45
- *   7 ≤ w < 9    → 0.45~0.52
- *   9 ≤ w ≤ 12   → 0.52~0.60
- *   w > 12       → 经验表无数据 → V1 保守沿用 0.52~0.60 档下限（UNRESOLVED-U8，不静默外推）
- * 实际取值：默认取【区间下限】（m 小 → F=k·G/(m·t·√H) 大 → 安全侧），
- *   标记为 Casting Toolbox V1 安全侧策略 —— 非经验表原文规定。
+ * 精确边界（项目负责人 2026-11-19 确认）：
+ *   s < 3        → 0.25~0.30
+ *   s = 3        → 0.25~0.30
+ *   3 < s < 5    → 0.30~0.38
+ *   5 ≤ s < 7    → 0.38~0.45
+ *   7 ≤ s < 9    → 0.45~0.52
+ *   9 ≤ s ≤ 12   → 0.52~0.60
+ *   s > 12       → 0.52~0.60
+ * 实际自动取值：区间下限（V1 策略，不是现场表原文）。
  */
-export const EXP_M_BANDS = [
-  { min: 0, max: 3, lo: 0.25, hi: 0.30, inclMax: true },   // 约 3mm 最小档（含 <3mm，V1 保守并入）
-  { min: 3, max: 5, lo: 0.30, hi: 0.38 },
-  { min: 5, max: 7, lo: 0.38, hi: 0.45 },
-  { min: 7, max: 9, lo: 0.45, hi: 0.52 },
-  { min: 9, max: Infinity, lo: 0.52, hi: 0.60 },           // 9~12 档延伸：>12 保守沿用（U8）
+export const M_GATE_BANDS = [
+  { max: 3, lo: 0.25, hi: 0.30, label: '≤3' },
+  { max: 5, lo: 0.30, hi: 0.38, label: '>3~<5' },
+  { max: 7, lo: 0.38, hi: 0.45, label: '5~<7' },
+  { max: 9, lo: 0.45, hi: 0.52, label: '7~<9' },
+  { max: Infinity, lo: 0.52, hi: 0.60, label: '9~12 / >12' },
 ];
-/** 壁厚 → M 工程经验档（顺序匹配，首档含 3mm：w≤3 → 0.25~0.30） */
-export function expIngateM(wallMm) {
-  const w = Number(wallMm);
-  if (!Number.isFinite(w) || w <= 0) return null;
-  const band = EXP_M_BANDS.find((b) => (b.inclMax ? w <= b.max : w >= b.min && w < b.max));
-  if (!band) return null;
-  return { lo: band.lo, hi: band.hi, over12: w > 12 };
+/** 内浇口厚度 s → M 工程经验档（边界按项目负责人确认规则） */
+export function expIngateM(sMm) {
+  const s = Number(sMm);
+  if (!Number.isFinite(s) || s <= 0) return null;
+  const band = s <= 3 ? M_GATE_BANDS[0]
+    : s < 5 ? M_GATE_BANDS[1]
+      : s < 7 ? M_GATE_BANDS[2]
+        : s < 9 ? M_GATE_BANDS[3]
+          : M_GATE_BANDS[4];
+  return { lo: band.lo, hi: band.hi, over12: s > 12, s, band: band.label };
 }
 
 /** 加压式垂直流道裕度：≥ 相连全部内浇口总截面积 ×(1+10~20%)，每 90° +10~20%
@@ -141,6 +144,17 @@ export const YIELD_DEFAULT = 0.7;
  * 注：Mc≈壁厚/3 为板/盘类薄壁件工程近似（手册例反推；见 VALIDATION REPORT）。
  */
 export const recommendIngateS = (wallMm) => Math.max(1, Math.round(Math.max(0, wallMm) * 0.15 * 2) / 2);
+
+/**
+ * 自由结构专用自动推荐下限：2mm 是产品工程规则，不是 DISA 手册规定。
+ * 仅用于自由结构自动 s；旧默认垂直造型线继续使用 recommendIngateS。
+ */
+export const FREE_INGATE_S_MIN_MM = 2;
+export const recommendIngateSFree = (wallMm) => {
+  const wall = Number(wallMm);
+  if (!(Number.isFinite(wall) && wall > 0)) return null;
+  return Math.max(FREE_INGATE_S_MIN_MM, recommendIngateS(wall));
+};
 
 /**
  * 图 6.38 损失因数查表（V1.1 已按位置化文本还原三列；手册 6.9.2.1/图 6.38, p6.64）：
@@ -245,6 +259,41 @@ export const gateVelocityMs = (m, Hmm) => m * Math.sqrt(2 * G_MM_S2 * Hmm) / 100
 export const flowVelocityMs = (Gkg, rhoKgMm3, t, Fmm2) =>
   (Gkg > 0 && rhoKgMm3 > 0 && t > 0 && Fmm2 > 0) ? Gkg / (rhoKgMm3 * t * Fmm2) / 1000 : NaN;
 
+/** 速度分级：用未四舍五入的原始 v/vLimit。 */
+export function speedGrade(v, limit) {
+  const x = Number(v), l = Number(limit);
+  if (!Number.isFinite(x) || !Number.isFinite(l) || l <= 0) return null;
+  const r = x / l;
+  const eps = 1e-12;
+  if (r <= 1 + eps) return 'normal';
+  if (r <= 1.25 + eps) return 'acceptable';
+  if (r < 1.5 - eps) return 'light';
+  return 'severe';
+}
+
+/**
+ * 加压/混合 gate 的有限候选搜索：只降低 s（M 表随 s 非递减）。
+ * 面积设计用 M 区间下限，速度风险用 M 区间上限；目标为速度风险 <=1.25×limit。
+ * 返回满足目标的最大 s（最小 F 增量）。不在这里修改输入，也不处理 F4/F8 的整体校核。
+ */
+export function findAutoIngateS({ k, Gc, t, H, limit, sCurrent }) {
+  const h = Number(H), s0 = Math.min(Number(sCurrent), 12);
+  if (!(k > 0 && Gc > 0 && t > 0 && h > 0 && limit > 0 && s0 >= 1)) return { ok: false, reason: 'invalid' };
+  const target = limit * 1.25;
+  const candidates = [];
+  for (let s = Math.round(s0 * 2) / 2; s >= 1; s -= 0.5) candidates.push(Number(s.toFixed(1)));
+  if (sCurrent < 12 && !candidates.includes(Number(sCurrent))) candidates.unshift(Number(sCurrent));
+  for (const s of candidates) {
+    const em = expIngateM(s);
+    if (!em) continue;
+    // 面积设计取区间下限；速度风险取区间上限（216 §F.2）。
+    const F = secArea(k, Gc, em.lo, t, h);
+    const v = gateVelocityMs(em.hi, h);
+    if (v <= target + 1e-12) return { ok: true, s, m: em.lo, mRisk: em.hi, Fsingle: F, vMs: v, target, tried: candidates.length };
+  }
+  return { ok: false, reason: 'no-feasible-s', target, tried: candidates.length };
+}
+
 // ------------------------------------------------------------
 // 几何建议（工程输出层：recommendation，非手册 Calculation）
 // ------------------------------------------------------------
@@ -316,15 +365,20 @@ export function runVerticalGating(input) {
     }
   }
   const sOf = (i) => (sLay ? sLay[i] : sIngate);
-  if (!Number.isFinite(yieldRate) || yieldRate <= 0 || yieldRate > 1) return fail('产出率需在 (0,1]');
-  // 内浇口 m：缺省 = 壁厚→工程经验区间下限（PHASE 70.1）；显式传值 = 用户值
-  const expM = expIngateM(wallMm);
-  const mSrc = (mIngate != null && Number.isFinite(Number(mIngate)))
-    ? { used: Number(mIngate), src: 'user', exp: expM }
-    : expM
-      ? { used: expM.lo, src: 'exp-safe-low', exp: expM }
-      : { used: M_INGATE, src: 'disa-example', exp: null };
-  if (!(mSrc.used > 0 && mSrc.used <= 1)) return fail('内浇口损失因数 m 需在 (0,1]');
+  if (!Number.isFinite(yieldRate) || yieldRate <= 0 || yieldRate > 1) return fail('出品率需在 (0,1]');
+  // 内浇口 m：缺省按【各层实际内浇口厚度 s】选现场经验区间下限；显式全局 m = 用户覆盖
+  const manualM = (mIngate != null && Number.isFinite(Number(mIngate))) ? Number(mIngate) : null;
+  // 面积设计用区间下限；速度风险用区间上限（216 §F.2）。
+  // 手动 M 只有一个值，面积与速度风险均按用户值。
+  const mFor = (sUse) => {
+    const em = expIngateM(sUse);
+    if (manualM != null) return { used: manualM, risk: manualM, src: 'user', exp: em, s: sUse };
+    return em
+      ? { used: em.lo, risk: em.hi, src: 'exp-safe-low', exp: em, s: sUse }
+      : { used: M_INGATE, risk: M_INGATE, src: 'disa-example', exp: null, s: sUse };
+  };
+  const mFirst = mFor(sOf(0));
+  if (!(mFirst.used > 0 && mFirst.used <= 1)) return fail('内浇口损失因数 m 需在 (0,1]');
   if (!(Number.isFinite(mRunner) && mRunner > 0 && mRunner <= 1)) return fail('流道损失因数 m 需在 (0,1]');
 
   // ── 浇注时间：用户给定 或 自动推荐（UI 展示推荐并允许覆盖） ──
@@ -343,11 +397,13 @@ export function runVerticalGating(input) {
 
   // 每层"加压式单口"（手册公式；四方式内浇口均从该式起步，方式间差异在于：
   // 减压/不加压再按"同时浇注/均分"规则统一，见下）
-  const mIngateUsed = mSrc.used;
   const ing = H.map((Hmm, i) => {
-    const Fsingle = secArea(M.k, Gc, mIngateUsed, t, Hmm);
+    const mi = mFor(sOf(i));
+    const Fsingle = secArea(M.k, Gc, mi.used, t, Hmm);
     return { level: i + 1, H: Hmm, n: nArr[i], Fsingle, Flevel: nArr[i] * Fsingle,
-      vMs: gateVelocityMs(mIngateUsed, Hmm) };
+      vMs: gateVelocityMs(mi.used, Hmm), vRiskMs: gateVelocityMs(mi.risk, Hmm),
+      mUsed: mi.used, mRiskUsed: mi.risk, mSrc: mi.src,
+      mRange: mi.exp ? { lo: mi.exp.lo, hi: mi.exp.hi } : null, mS: sOf(i) };
   });
 
   const res = {
@@ -355,7 +411,8 @@ export function runVerticalGating(input) {
     material: { k: M.k, rhoKgMm3: M.rhoKgMm3, vGateMax: M.vGateMax, label: M.label },
     t, t0, tSource: tSrc.source, ...(tSrc.rec ? { tRec: tSrc.rec } : {}),
     sIngate, mIngate, mRunner, runnerMargin, yieldRate, nPerLevel: nArr, nTotalFace,
-    gates: [], runnerSegs: [], horiz: null, summary: null,
+    gates: [], runnerSegs: [], horiz: null, summary: null, constraints: [],
+    warningDetails: [],
     basis: { formulas: [], warnings: [], unresolved: [], recommendations: [] },
     process: [],
   };
@@ -374,7 +431,7 @@ export function runVerticalGating(input) {
       note: `垂直流道：≥ Σ各层口面积 ×(1+${Math.round(runnerMargin * 100)}%)（6.11.3.2；每 90° 转弯 +10~20%，6.8.1）` }];
     res.summary = { choke: '内浇口（逐层，各自决定浇注时间）', F4req, F4 };
     res.basis.recommendations.push({ text: '上部水平流道（浇口杯下方）建议选型 a≈1.25×F4 的 a（手册例：F4 a=8 → F5 10/20×20=300mm²）—— 布置相关，V1 给参考不给公式。' });
-    push(`加压式（6.11.3.1）：F_i = k·Gc/(m·t·√H_i)，k=${M.k}、G=单件 ${Gc}kg、t=${t}s、m=${mIngateUsed}${mSrc.src !== 'user' ? `（壁厚经验区间下限；区间 ${expM ? expM.lo + '~' + expM.hi : '—'}）` : '（用户指定）'}`);
+    push(`加压式（6.11.3.1）：F_i = k·Gc/(m_i·t·√H_i)，k=${M.k}、G=单件 ${Gc}kg、t=${t}s；m_i=${ing.map((g) => g.mUsed).join('/')}${manualM != null ? '（用户全局覆盖）' : '（按各层内浇口厚度 s 取现场经验区间下限）'}`);
     push(`垂直流道 F4 ≥ Σ(n_i·F_i)×1.15 = ${F4req.toFixed(1)} mm²（6.11.3.2，例 165.6）`);
   } else if (system === 'decompressed') {
     // ── 减压式（6.11.4）：垂直流道按加压式逐段（m=0.7），段 G=其下游全部铸件 ──
@@ -397,6 +454,21 @@ export function runVerticalGating(input) {
     const F9 = gateDims(branchReq, sIngate);
     res.runnerSegs = segs.map((s, i) => ({ id: `Fv${s.segNo}`, ...s,
       note: `垂直流道第 ${s.segNo} 段（自下而上）：供下游 ${s.nDown} 件 = ${s.Gseg}kg` }));
+    // 216 §F.3：只检查可由现有关系直接判断的 F9/F8/F1，不编造额外阈值。
+    if (F9.area > F8.area) {
+      res.constraints.push({
+        id: 'F9>F8', level: 'warn',
+        text: `F9=${F9.area.toFixed(1)}mm² 大于 F8=${F8.area.toFixed(1)}mm²：层横浇道可能成为新的节流截面，需复核 F8/F1/F4；当前未自动调整。`,
+        textEn: `F9=${F9.area.toFixed(1)} mm² exceeds F8=${F8.area.toFixed(1)} mm²: the layer runner may become the new choke; review F8/F1/F4. No automatic adjustment was made.`,
+      });
+    }
+    if (F9.area > F1.Fstd) {
+      res.constraints.push({
+        id: 'F9>F1', level: 'info',
+        text: `F9=${F9.area.toFixed(1)}mm² 大于 F1 底段标准截面=${F1.Fstd.toFixed(1)}mm²：请复核节流层次（手册经验 F1:F8:F9≈1:1.9:1.4，仅作参考）。`,
+        textEn: `F9=${F9.area.toFixed(1)} mm² exceeds the F1 bottom-section standard ${F1.Fstd.toFixed(1)} mm²: review the choke hierarchy (manual example F1:F8:F9≈1:1.9:1.4, reference only).`,
+      });
+    }
     res.horiz = { basis: `每层横浇道两侧各一支：≥ ½·F1_std×V1 = ½×${F1.Fstd}×${V1ms.toFixed(2)} = ${branchReq.toFixed(1)} mm²，下限 5/10×10（6.11.4.5）`,
       branchReq, F8a: F8.a, F8std: F8.area, F8dims: F8.dims, sameForAllLevels: true };
     const vGateCtrl = flowVelocityMs(Gc, M.rhoKgMm3, t, F9.area); // 减压：口速由流量/面积决定（设计 ≤1 m/s）
@@ -421,7 +493,15 @@ export function runVerticalGating(input) {
       basis: '混合式内浇口按加压式公式逐层计算（6.11.6.2）' }));
     res.runnerSegs = dec.runnerSegs;
     res.horiz = dec.horiz;
+    // 混合式管道沿用减压式，顶部连接段/上横流道的工程提示也必须一并继承；
+    // 仅透传已有文本，不生成 F5 数值、不改变任何计算。
+    res.basis.recommendations = dec.basis.recommendations.map((x) => ({ ...x }));
     res.summary = { choke: '垂直流道与内浇口相互平衡（混合式）', dec: dec.summary };
+    res.constraints.push({
+      id: 'mixed-overall', level: 'info',
+      text: '混合式管道按减压、内浇口按加压分别计算；F4/F5/F8 与内浇口的整体联动尚未完成校核，当前不能宣称整个混合系统优化成功。',
+      textEn: 'Mixed systems use decompressed pipe sizing and pressurized ingate sizing; overall F4/F5/F8–ingate interaction has not been fully verified, so the whole mixed system must not be claimed as optimised.',
+    });
     push('混合式（6.11.6.1/2）：浇口杯/上横流道/垂直流道/浇口窝/中间与下部流道 = 减压式计算；内浇口 = 加压式计算');
   } else if (system === 'nonpressurized') {
     // ── 不加压式（6.11.5）：节流 = 上部水平流道；垂直流道例比例 1.42×；
@@ -456,20 +536,48 @@ export function runVerticalGating(input) {
   // ── 通用：口速校验（6.9.2.11 材料最大速度）──
   const vLimit = M.vGateMax / 1000;
   res.vLimitMs = vLimit;
-  // m 来源标注（PHASE 70.1）：工程经验参考 + V1 安全侧取值策略
+  // m 来源标注：按各层内浇口厚度（减压口速不直接使用内浇口 M）
   res.mInfo = {
-    used: mSrc.used,
-    src: mSrc.src,
-    srcLabel: mSrc.src === 'exp-safe-low' ? '壁厚→工程经验区间下限（V1 安全侧）'
-      : mSrc.src === 'user' ? '用户指定' : 'DISA 算例取用值（6.11.3.1）',
-    exp: expM ? { lo: expM.lo, hi: expM.hi, over12: expM.over12 } : null,
+    used: mFirst.used,
+    riskUsed: mFirst.risk,
+    src: mFirst.src,
+    srcLabel: mFirst.src === 'exp-safe-low' ? '内浇口厚度→现场经验区间下限（面积安全侧）'
+      : mFirst.src === 'user' ? '用户全局指定' : 'DISA 算例取用值（6.11.3.1）',
+    speedLabel: mFirst.src === 'exp-safe-low' ? '速度风险按同档区间上限' : '用户指定值',
+    exp: mFirst.exp ? { lo: mFirst.exp.lo, hi: mFirst.exp.hi, over12: mFirst.exp.over12, s: mFirst.s } : null,
+    perLayer: ing.map((g, i) => ({ level: i + 1, s: g.mS, used: g.mUsed, risk: g.mRiskUsed, src: g.mSrc, range: g.mRange })),
+    appliesToGateSpeed: system === 'pressurized' || system === 'mixed',
+  };
+  res.speedBasis = {
+    system,
+    materialLimitMs: vLimit,
+    gateVelocity: system === 'decompressed' ? 'flow' : 'free-fall',
+    note: system === 'decompressed'
+      ? '减压口速当前仍按现有材料限速分级；手册 6.11.4.5 的进腔 1 m/s 口径待确认，未擅自替换。'
+      : '加压/混合口速按自由落体公式；自动 M 的面积用区间下限、速度风险用区间上限。',
+    noteEn: system === 'decompressed'
+      ? 'Decompressed ingate speed is still graded with the existing material limit; the 1 m/s cavity-entry basis in manual 6.11.4.5 remains to be confirmed and has not been substituted.'
+      : 'Pressurized/mixed gate speed uses the free-fall formula; automatic M uses the lower bound for area and the upper bound for speed risk.',
   };
   const warnedV = new Set();
   for (const g of res.gates) {
-    const key = Math.round(g.vMs * 100);
+    const vForGrade = (system === 'pressurized' || system === 'mixed') ? (g.vRiskMs ?? g.vMs) : g.vMs;
+    g.vLimitMs = vLimit;
+    g.speedRatio = vForGrade / vLimit;
+    g.speedGrade = speedGrade(vForGrade, vLimit);
+    g.speedBasis = system === 'decompressed'
+      ? '现有材料限速（减压 1 m/s 口径待确认）'
+      : (g.mRiskUsed != null && g.mRiskUsed !== g.mUsed ? 'M区间上限（速度风险）' : '用户指定 M');
+    const key = Math.round(vForGrade * 100);
     if (warnedV.has(key)) continue;
     warnedV.add(key);
-    if (g.vMs > vLimit) res.basis.warnings.push(`层${g.level}（H=${g.H}mm）：口速 ${g.vMs.toFixed(2)} m/s > 手册最大 ${vLimit} m/s（6.9.2.11 表：${mat}）`);
+    if (vForGrade > vLimit) {
+      res.basis.warnings.push(`层${g.level}（H=${g.H}mm）：口速风险 ${vForGrade.toFixed(2)} m/s > ${system === 'decompressed' ? '现有材料限速（减压1m/s口径待确认）' : '手册最大'} ${vLimit} m/s（6.9.2.11 表：${mat}${g.mRiskUsed !== g.mUsed ? `；M 上限 ${g.mRiskUsed.toFixed(2)}` : ''}）`);
+      res.warningDetails.push({
+        code: 'GATE_SPEED_RISK', level: g.level, H: g.H, vMs: vForGrade,
+        limitMs: vLimit, mat, mRisk: g.mRiskUsed, mArea: g.mUsed,
+      });
+    }
   }
 
   // ── 浇口杯校核（6.11.3.4）：平均浇注速度 = 总浇注重量/t0 ──
@@ -487,17 +595,17 @@ export function runVerticalGating(input) {
     // PHASE 73 P1 修复：原先读 mSrc.srcLabel —— mSrc 只构造了 {used, src, exp}，没有 srcLabel，
     //   于是"依据"行永远渲染成 "（undefined；经验区间 …）"。正确来源是同一函数里已算好的
     //   res.mInfo.srcLabel（同一套 src 判定，值完全一致）。仅改取值来源，不动任何公式。
-    { key: 'm', desc: `内浇口 m=${mSrc.used}（${res.mInfo.srcLabel}${mSrc.exp ? `；经验区间 ${mSrc.exp.lo.toFixed(2)}~${mSrc.exp.hi.toFixed(2)}` : ''}）、流道 m=${mRunner}`, src: mSrc.src === 'exp-safe-low' ? '国外现场工程经验（ENGINEERING_REFERENCE，非 DISA）；DISA 图 6.38/算例值 0.5 见 U3' : '手册 6.11.3.1/6.11.4.1（图 6.38 见 U3）' },
+    { key: 'm', desc: `内浇口 m面积=${ing.map((g) => g.mUsed).join('/')}、速度风险=${ing.map((g) => g.mRiskUsed).join('/')}（${res.mInfo.srcLabel}；${res.mInfo.speedLabel}）、流道 m=${mRunner}`, src: mFirst.src === 'exp-safe-low' ? '现场工程经验（ENGINEERING_REFERENCE，非 DISA）；DISA 图 6.38/算例值 0.5 见 U3' : '手册 6.11.3.1/6.11.4.1（图 6.38 见 U3）' },
     { key: 'V', desc: 'V = m√(2gH)；材料最大速度经验值表', src: '手册 6.9.2.11（p6.79）' },
   ];
   const commonU = [
     { id: 'U1', text: '手册仅给铁/铜/铝三套 k 常数；球铁无单独 k → V1.1 用户批准并入灰铁（k=1036），限速取手册 600mm/s；铸钢等仍不支持（宁缺毋猜）。' },
     { id: 'U2', text: 'B 表只给 G≤1kg 与 G≥4kg 两档；1~4kg 插值手册未给 → V1 线性插值并标注，非手册直接给出。' },
-    { id: 'U3', text: '图 6.38 已按位置化文本还原：口形状比(宽:厚=L:s) 1-1.5→m0.3、2-3→0.5、3-5→0.6（面积恒 100mm²）。但手册算例全层统一 m=0.5，其顶层口 L/s=3.5 已入 3-5 档仍取 0.5 —— 档间边界与例不一致 → 引擎缺省 0.5 随例，查表值作 UI 参考建议（gateLossMFromRatio）。' },
+    { id: 'U3', text: '图 6.38 已按位置化文本还原：口形状比(宽:厚=L:s) 1-1.5→m0.3、2-3→0.5、3-5→0.6（面积恒 100mm²）。但手册算例全层统一 m=0.5，其顶层口 L/s=3.5 已入 3-5 档仍取 0.5 —— 档间边界与例不一致 → 现场经验表按内浇口厚度 s 选择，主计算使用现场表；DISA 图 6.38 仅作形状比参考。' },
     { id: 'U5', text: '手册对内浇口长度取整无统一规则（15.2→16、6.17→6、10.4→10.5、31.25→31 混用）→ V1 统一 0.5 网格向上（实际 ≥ 计算面积，工程安全侧），逐处差异见验证报告。' },
     { id: 'U6', text: '加压例垂直流道"圆整到 172mm² 对应 8/16×16"与梯形公式（8+16)/2×16=192 不符 → V1 按 0.5 网格规则取 a=7.5（168.75≥166.1），与手册选型 a=8 的差异见验证报告。' },
-    { id: 'U8', text: 'M 工程经验表仅给到壁厚约 12mm；>12mm 无数据 → V1 保守沿用 9~12 档下限 0.52 并标注（不静默外推）。' },
-    { id: 'U9', text: 'M 工程经验表来源未明示适用材质（国外现场经验）→ V1 对全部材质套用并标注 ENGINEERING_REFERENCE。' },
+    { id: 'U8', text: 'M 现场经验表按内浇口厚度 s；>12mm 沿用 0.52~0.60 档下限 0.52 并标注（项目负责人确认的 V1 保守处理）。' },
+    { id: 'U9', text: 'M 现场经验表来源未按材质细分（国外现场经验）→ V1 暂对全部材质套用并标注 ENGINEERING_REFERENCE；如后续提供材料表再拆分。' },
   ];
   const npU = [
     { id: 'U4', text: '不加压式文字"垂直流道是上部水平流道的两倍"与算例实际面积比 468.75/330.75=1.42 不符 → 引擎按算例 1.42× 实现（UI 已不提供该方式：手册表 3 最不推荐，见 6.8.3/6.11.5）。' },

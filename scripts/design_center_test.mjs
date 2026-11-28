@@ -134,9 +134,9 @@ try {
   // PHASE 71.6：默认页 = ① 结构工艺性；冒口/浇注结果在本页导航对应页（结果内容分区渲染）
   const navAll = await evalJs(`document.querySelector('#dc_resultNav')?.textContent || ''`);
   check('冒口结果页在导航中', navAll.includes('冒口设计'));
-  check('浇注系统结果页在导航中', navAll.includes('经典浇注系统'));
+  check('浇注系统结果页在导航中', navAll.includes('浇注系统设计'));
   // PHASE 71.7（77.txt 五）：结果只保留三页；出品率与铁水重量页从设计中心剔除
-  check('结果导航 = 三页（工艺性 / 冒口 / 浇注）', navAll.includes('铸件结构工艺性') && navAll.includes('冒口设计') && navAll.includes('经典浇注系统') && !navAll.includes('出品率') && !navAll.includes('线收缩率页'), navAll.slice(0, 60));
+  check('结果导航 = 三页（工艺性 / 冒口 / 浇注）', navAll.includes('铸件结构工艺性') && navAll.includes('冒口设计') && navAll.includes('浇注系统设计') && !navAll.includes('出品率') && !navAll.includes('线收缩率页'), navAll.slice(0, 60));
   check('工艺性页：铸造工艺性 + 关联工艺卡片（线收缩率/加工余量）',
     await evalJs(`(() => { const t = document.querySelector('#dc_resultActive')?.textContent || ''; return t.includes('铸造工艺性') && t.includes('线收缩率') && t.includes('加工余量'); })()`));
   await evalJs(`document.querySelector('#dc_resultNav [data-nav="gating"]')?.click()`);
@@ -248,7 +248,7 @@ try {
 
   // 7.4.2 PHASE 71.6：冒口结果页完整展示（Case 2 结果侧）——默认页之外补查 ② 冒口页
   const navTxt = await evalJs(`document.querySelector('#dc_resultNav')?.textContent || ''`);
-  check('结果导航三页（77.txt 五：不分这么多页）', ['铸件结构工艺性', '冒口设计', '经典浇注系统'].every(k => navTxt.includes(k)) && !navTxt.includes('出品率'), navTxt.slice(0, 80));
+  check('结果导航三页（77.txt 五：不分这么多页）', ['铸件结构工艺性', '冒口设计', '浇注系统设计'].every(k => navTxt.includes(k)) && !navTxt.includes('出品率'), navTxt.slice(0, 80));
   await evalJs(`document.querySelector('#dc_resultNav [data-nav="riser"]')?.click()`);
   await wait(300);
   const riserPage = await evalJs(`document.querySelector('#dc_resultActive')?.textContent || ''`);

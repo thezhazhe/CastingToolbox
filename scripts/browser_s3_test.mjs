@@ -199,7 +199,7 @@ try {
   const readLedger = async () => {
     const sec = await evalJs(`(() => {
       const s = [...document.querySelectorAll('#dc_resultActive .dc-result-sec')]
-        .find(x => (x.querySelector('.dc-sec-title')?.textContent || '').includes('经典浇注系统设计'));
+        .find(x => (x.querySelector('.dc-sec-title')?.textContent || '').includes('浇注系统设计'));
       return s ? s.textContent.replace(/\\s+/g, ' ') : '';
     })()`);
     return sec;

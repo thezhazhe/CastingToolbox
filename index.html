@@ -58,7 +58,7 @@
       </button>
       <!-- PHASE 93（93.txt §四）：工艺检测中心成为独立第五栏目。
            「试用中」是**正常功能的能力范围说明**，不是错误状态（§十九），故用中性灰标签，不用警告色。 -->
-      <button class="nav-item" data-view="inspection" data-i18n-title="nav.inspectionTitle" title="工艺检测中心：检查已经完成的铸造工艺设计">
+      <button class="nav-item" data-view="inspection" data-i18n-title="nav.inspectionTitle" title="工艺检测中心：检查已经完成的铸造工艺设计" hidden>
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.6 15.6 21 21"/><path d="m7.6 10.7 2.2 2.2 3.8-4.3"/></svg>
         <span data-i18n="nav.inspection">工艺检测中心</span><span class="nav-trial" data-i18n="nav.trial">试用中</span>
       </button>
@@ -68,9 +68,9 @@
       </button>
     </nav>
     <div class="sidebar-foot">
-      <div class="version"><b id="appVersion">v2.0.0</b><span data-i18n="app.versionSuffix"> · 完全离线 · 数据本地</span></div>
+      <div class="version"><b id="appVersion">v2.1.0</b><span data-i18n="app.versionSuffix"> · 完全离线 · 数据本地</span></div>
       <div class="sf-about">
-        <div class="sf-group">
+        <div class="sf-group sf-links">
           <div class="sf-group-title" data-i18n="app.group.product">产品与下载</div>
           <div class="sf-linkline">
             <span class="sf-k" data-i18n="app.online">🌐 在线使用</span>
@@ -99,7 +99,7 @@
         </div>
         <div class="sf-group">
           <div class="sf-group-title" data-i18n="app.group.openSource">开源声明</div>
-          <div class="sf-line sf-lite" data-i18n="app.mit">💚 免费开源（MIT）· 永久免费</div>
+          <div class="sf-line sf-mit" data-i18n="app.mit">💚 免费开源（MIT）· 永久免费</div>
         </div>
       </div>
       <button class="dev-badge" id="devBadge" hidden data-i18n-title="dev.lockTitle" title="退出开发者模式" data-i18n="dev.unlocked">🔓 开发者已解锁 · 点击锁定</button>
@@ -123,6 +123,7 @@
         <button class="btn btn-ghost icon-btn" id="devLockBtn" data-i18n-title="dev.lockTitle" title="退出开发者模式" data-i18n-aria="dev.lockTitle" aria-label="退出开发者模式" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="17" height="17"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><circle cx="12" cy="16" r="1.3" fill="currentColor" stroke="none"/></svg>
         </button>
+        <button class="btn btn-ghost" id="btnGuide" data-i18n-title="topbar.guideTitle" title="使用指南" data-i18n="topbar.guide">使用指南</button>
         <button class="btn btn-ghost" id="btnAbout" data-i18n-title="topbar.aboutTitle" title="关于与许可" data-i18n="topbar.about">关于</button>
         <button class="btn btn-ghost" id="btnSource" data-i18n-title="topbar.feedbackTitle" title="查看源码 / 反馈" data-i18n="topbar.feedback">反馈</button>
       </div>
@@ -145,37 +146,44 @@
 
 <!-- ===== 反馈弹窗 ===== -->
 <div class="modal-overlay" id="feedbackModal" hidden>
-  <div class="modal" style="max-width:460px">
+  <div class="modal" style="max-width:500px">
     <button class="modal-close" data-close-modal data-i18n-aria="common.close" aria-label="关闭">✕</button>
+    <div class="modal-head"><div class="modal-title" data-i18n="feedback.title">💬 反馈与建议</div></div>
     <div class="donate-heart" data-i18n-html="feedback.body">
-      <p>👋 你好，谢谢你在使用 <b>Casting Toolbox</b>。</p>
-      <p>这个工具箱<b>完全开源、永久免费</b>，靠大家的力量一点点长大。如果你在使用中<b>发现了 bug、数据错误，或希望新增什么功能</b>，欢迎把问题整理成几句话，发邮件告诉我：</p>
-      <p class="donate-strong" style="font-size:.95rem">📮 320451242@QQ.COM</p>
-      <p>（最好附上：你用的工具 / 输入了什么 / 期望得到什么 / 实际得到什么，越具体越好修。）</p>
-      <p>每一条反馈我都会认真看。你的一个提醒，可能就帮了成千上万的同行少走一次弯路。</p>
-      <p>再次谢谢你，愿咱们的铸造行业越走越亮 🌟</p>
+      <p>👋 你好，谢谢你在使用 <b>Casting Toolbox</b>。这个工具箱完全开源、永久免费。</p>
+      <p>如果你发现 bug、数据错误，或希望新增功能，欢迎通过以下任一方式反馈：</p>
+      <p><b>GitHub Issues：</b><a href="https://github.com/thezhazhe/CastingToolbox/issues" target="_blank" rel="noopener noreferrer">github.com/thezhazhe/CastingToolbox/issues</a><br>
+         <b>邮箱：</b><a href="mailto:320451242@QQ.COM">320451242@QQ.COM</a></p>
+      <p>请尽量附上：使用的工具或页面 / 输入了什么 / 期望得到什么 / 实际得到什么；有截图、报错文本或可复现步骤更好。请勿上传含保密信息的模型或数据，除非已获授权。</p>
+      <p>本工具不会自动上传模型、计算结果或本地文件；反馈只通过你手动选择的 GitHub 或邮箱发送。</p>
+      <p>每一条反馈我都会认真看。再次谢谢你，愿咱们的铸造行业越走越亮 🌟</p>
     </div>
   </div>
 </div>
 
 <!-- ===== 关于 / 许可弹窗 ===== -->
 <div class="modal-overlay" id="aboutModal" hidden>
-  <div class="modal" style="max-width:480px">
+  <div class="modal" style="max-width:560px">
     <button class="modal-close" data-close-about data-i18n-aria="common.close" aria-label="关闭">✕</button>
     <div class="modal-head"><div class="modal-title" data-i18n="about.title">📄 关于 Casting Toolbox</div></div>
     <div class="donate-heart" style="font-size:.86rem;line-height:1.8" data-i18n-html="about.body">
       <p>🧑‍💻 <b>作者：</b>感谢每一天的生活<br>
-         📮 <b>联系：</b>320451242@QQ.COM<br>
-         🏷️ <b>版本：</b>v2.0.0 · 完全离线 · 数据全部在本地，不上传任何服务器</p>
-      <p>💚 <b>免费与开源：</b>本工具<b>完全开源（MIT 许可）、永久免费</b>，源码公开、可供学习研究。</p>
-      <p>🚫 <b>请尊重作者的劳动：</b><br>
-         · 任何使用、复制或分发时，必须保留本版权声明与作者署名，不得删除、遮挡、修改；<br>
-         · 禁止将本工具或其修改版本<b>打包进商业产品、商业软件或收费服务</b>进行转售牟利；<br>
-         · 工厂 / 个人用于自身内部的生产与工艺设计，完全允许。</p>
-      <p>⚠️ <b>免责声明：</b>本工具按"现状"提供，作者不对其正确性或任何使用后果承担责任。推荐结果请结合本厂工艺复核。</p>
-      <p>☕ 如果它对你有一点用，欢迎在「支持与资源」里打赏支持；发现 bug 或数据问题，欢迎发邮件反馈。<br>
-         <span style="color:var(--primary)">愿咱们的铸造行业，越走越亮 🌟</span></p>
+         📮 <b>联系：</b>320451242@QQ.COM · THEZHAZHE@gmail.com<br>
+         🏷️ <b>版本：</b>v2.1.0 · 完全离线 · 数据全部在本地，不上传任何服务器</p>
+      <p><b>Casting Toolbox</b> 是完全开源、免费的轻量化铸造工程辅助工具，面向铸造工艺设计和现场工程计算。它位于 Excel 和专业铸造仿真软件之间：提供日常计算、STL 几何辅助分析和可追溯的工程参考，不替代 CAE 或完整工艺设计。</p>
+      <p><b>主要功能：</b>15 个计算器（浇注系统、冒口、冷铁、开箱、收缩、加工余量、公差、结构工艺性、配料、出品率等）；工艺设计中心（STL → 几何/热结 → 冒口/浇注 → 结果）；172 条带出处与可信度标记的知识卡。</p>
+      <p><b>使用边界：</b>结果是工程辅助参考；不同功能适用条件不同。材料、铸型、浇注、孕育、设备和生产数据仍需工程师确认，投产前请做首件/试浇验证。</p>
+      <p><b>项目与许可：</b><a href="https://github.com/thezhazhe/CastingToolbox" target="_blank" rel="noopener noreferrer">GitHub 项目</a> · <a href="https://github.com/thezhazhe/CastingToolbox/releases" target="_blank" rel="noopener noreferrer">Releases</a> · <b>MIT 许可</b>（见 LICENSE）。使用、修改、分发请保留版权与作者署名；作者请求：禁止将本工具或其修改版直接打包进商业收费产品转售牟利。工厂/个人内部生产使用允许。</p>
+      <p><b>反馈：</b><a href="https://github.com/thezhazhe/CastingToolbox/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> · 320451242@QQ.COM</p>
+      <p>⚠️ <b>免责声明：</b>本工具按“现状”提供；作者不对其正确性或任何使用后果承担责任。推荐结果请结合本厂工艺复核。</p>
     </div>
+  </div>
+</div>
+
+<!-- ===== 使用指南（情境弹窗，内容由 js/views/guide.js 渲染） ===== -->
+<div class="modal-overlay" id="guideModal" hidden>
+  <div class="modal guide-modal" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+    <div id="guideRoot"></div>
   </div>
 </div>
 

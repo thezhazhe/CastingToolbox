@@ -238,13 +238,13 @@ export const tests = [
       eq(SHA('calcs/riserDreq.js'), 'efdc2301', 'calcs/riserDreq.js 指纹（V2.0-19 起未变）');
       //   `js/engine/**` 冻结区 7 指纹
       const ENGINE = {
-        'js/engine/v3/hotspotV3.js': 'd774532a',
+        'js/engine/v3/hotspotV3.js': '7fc72799',
         'js/engine/v3/peakRegion.js': '8d61d26d',
         'js/engine/v3/sampling.js': '5957831c',
         'js/engine/v3/modulusField.js': '48488b13',
         'js/engine/v3/configV3.js': '80a763ef',
         'js/engine/meshValidation.js': '5af64ae4',
-        'js/engine/v3/v3ViewAdapter.js': '1e3d96cc',
+        'js/engine/v3/v3ViewAdapter.js': '7ab9fe6f',
       };
       for (const [f, want] of Object.entries(ENGINE)) eq(SHA(f), want, `冻结区 ${f}`);
     },

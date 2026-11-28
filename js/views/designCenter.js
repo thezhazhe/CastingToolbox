@@ -12,6 +12,7 @@ import { analyzeGeometry, analyzeGeometrySliced } from '../engine/geometryAnalys
 import { analyzeHotspots, analyzeHotspotsSliced, HS_STATUS, HS_REASON } from '../engine/hotspot.js';
 import { analyzeHotspotsV3, analyzeHotspotsV3Sliced } from '../engine/v3/hotspotV3.js';
 import { toViewResult, bodyWallOf, bodyRefOf } from '../engine/v3/v3ViewAdapter.js';
+import { conditionMaterialTipHtml } from './materialTips.js';
 import { diagnoseSTL } from '../engine/stlDiagnostic.js';
 import { displayCenterFor } from '../engine/hotspotDisplay.js';
 import { ModelView3D } from './components/modelView3D.js';
@@ -100,6 +101,7 @@ let state = {
   stale: new Set(),  // 已完成但参数已变化、需重新计算的模块（19.txt 十）
   busy: false,
   hsFake: false,     // 调试模式：当前显示的是 Fake 热结（badge 区分，不误导）
+  showHotspots: true, // UI 显示开关：只控制 hsGroup.visible；不写项目、不触发计算
   bodyRef: null,     // 可信主体壁厚（PHASE 26：V3 采样完成后 = bodyRefOf 完整链；之前 = bodyWallOf）
   activePage: null,  // PHASE 78：结果中心当前页（内联改参数触发重算时保持在原页）
   lastRun: null,     // V2.0-P1-01 D8：最近一次分析的结局 {ok, reason}（失败时旧结果不得冒充当前结果）
@@ -493,6 +495,10 @@ export function render(container) {
                   <option value="wireframe">${tr('线框')}</option>
                   <option value="transparent">${tr('透明')}</option>
                 </select>
+                <label class="dc-hs-toggle" title="${esc(tr('只隐藏热节显示，不改变热节数据和计算结果'))}">
+                  <input type="checkbox" id="dc_showHotspots" checked>
+                  <span>${tr('显示热节')}</span>
+                </label>
                 <div class="dc-view-btns">
                   <button data-view="front" title="${esc(tr('前视图'))}">${tr('前')}</button>
                   <button data-view="back" title="${esc(tr('后视图'))}">${tr('后')}</button>
@@ -601,6 +607,14 @@ export function render(container) {
   // 3D 控件
   container.querySelector('#dc_viewReset').addEventListener('click', () => state.view3d?.fit());
   container.querySelector('#dc_dispMode').addEventListener('change', (e) => state.view3d?.setDisplayMode(e.target.value));
+  const hsToggle = container.querySelector('#dc_showHotspots');
+  if (hsToggle) {
+    hsToggle.checked = state.showHotspots !== false;
+    hsToggle.addEventListener('change', (e) => {
+      state.showHotspots = !!e.target.checked;
+      state.view3d?.setHotspotsVisible(state.showHotspots);
+    });
+  }
   container.querySelectorAll('.dc-view-btns button').forEach(btn => {
     btn.addEventListener('click', () => state.view3d?.setView(btn.dataset.view));
   });
@@ -994,6 +1008,10 @@ function renderParamPanel(container, focusPath) {
        不包这一层的话，切形状后只能整面板重渲染才能换文案 —— 那会丢焦点，也会让用户
        在"下拉已变、下面还写着旧形状公式"的状态里以为切换没生效。 */
     const shapeHint = f.shapeRow ? `<div class="dc-shape-note" data-shape-note>${shapeNoteHtml(v)}</div>` : '';
+    /* P1：材料提示只在这里出现一次；材料变化由下方输入处理器就地刷新。 */
+    const familyTip = f.path === 'material.family'
+      ? `<div data-material-tip-host>${conditionMaterialTipHtml(v, proj.getV('hotspots.status'), proj.getV('hotspots.items') || [])}</div>`
+      : '';
     const mcAuto = f.mcRow ? mcAutoHtml() : '';
     const mcNote = f.mcRow ? mcSourceNote() : '';
     /* S5-05/S6：H/D 是设计输入。只有球形没有独立 H/D 自由度；
@@ -1012,7 +1030,7 @@ function renderParamPanel(container, focusPath) {
       <label>${esc(f.label)}${f.required ? ` <span class="dc-req">${tr('必填')}</span>` : ''}${p && !(f.mcRow && picksNow.length) ? srcTagHtml(p, !!state.mesh, { restorePath: f.restore ? f.path : null }) : ''}</label>
       <div class="f-row">${ctrl}${unit}</div>
       ${f.hint ? `<div class="dc-dlg-note">${esc(f.hint)}</div>` : ''}
-      ${shapeHint}${hdSphereNote}${mcAuto}${mcNote}${restore}${help}
+      ${shapeHint}${hdSphereNote}${mcAuto}${mcNote}${restore}${help}${familyTip}
       ${bad ? `<div class="dc-dlg-warn">⚠️ ${esc(bad)}</div>` : ''}
     </div>`;
   };
@@ -1041,7 +1059,7 @@ function renderParamPanel(container, focusPath) {
       ${m.k === 'riser' ? `<div class="dc-dlg-grid">${hotspotPickHtml()}${mcF ? fieldHtml(mcF) : ''}</div>` : ''}
       <div class="dc-dlg-grid">
         ${head.map(fieldHtml).join('')}
-        ${m.k === 'gating' ? `<div class="dc-dlg-note dc-edit-in-results">${tr('内浇道 / 横浇道 / 排气在「结果页 → 经典浇注系统设计」中调整（长度 / 孔数自动重算）；排气规则与浇注系统工程原则见结果页「详细信息」。')}</div>` : ''}
+        ${m.k === 'gating' ? `<div class="dc-dlg-note dc-edit-in-results">${tr('内浇道 / 横浇道 / 排气在「结果页 → 浇注系统设计」中调整（长度 / 孔数自动重算）；排气规则与浇注系统工程原则见结果页「详细信息」。')}</div>` : ''}
         ${m.k === 'cond' ? modelLink : ''}
       </div>
     </section>`;
@@ -1154,6 +1172,11 @@ function renderParamPanel(container, focusPath) {
         const st = panel.querySelector('[data-mc-adopted-state]');
         const isAuto = num <= 0 || (info.value > 0 && Math.abs(num - info.value) < 1e-9);
         if (st) st.textContent = isAuto ? ' ' + tr('（等于自动值）') : ' ' + tr('（已修正）');
+      }
+      /* P1：材料草稿变化立即刷新提示卡片；不重渲染面板，不影响草稿/焦点。 */
+      if (f.path === 'material.family') {
+        const host = panel.querySelector('[data-material-tip-host]');
+        if (host) host.innerHTML = conditionMaterialTipHtml(val, proj.getV('hotspots.status'), proj.getV('hotspots.items') || []);
       }
       refreshTaskFoot(container);
     };
@@ -2105,6 +2128,8 @@ function buildView3D(box, mesh) {
   }
   try {
     inst.load(mesh);
+    /* 新建实例也遵循当前 UI 显示开关；只影响 marker，不影响分析/项目数据。 */
+    inst.setHotspotsVisible(state.showHotspots !== false);
     return inst;
   } catch (err) {
     if (err && typeof err === 'object') err.dcViewStage = 'load';
@@ -3055,6 +3080,11 @@ function renderResults(container) {
     onBack: () => {
       setWorkspaceView(container, 'model');
       syncFlowChrome(container);   // 回到模型视图后主按钮回到「分析并查看结果 / 重新分析」的正确形态
+    },
+    /* 272：报告可选模型图；失败返回 null，报告自动跳过，不影响生成。 */
+    captureModelImage: () => {
+      try { return state.view3d?.captureReportImage?.() || null; }
+      catch (e) { return null; }
     },
   });
   if (focusId) {
