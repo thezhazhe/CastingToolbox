@@ -89,7 +89,8 @@ try {
   await click('#btnGuide'); await wait(300);
   check('topbar guide opens', (await evalJs(`document.querySelector('#guideModal')?.hidden`)) === false);
   check('default guide = overview', /产品总览/.test(await evalJs(`document.querySelector('#guideTitle')?.textContent || ''`)));
-  check('guide has 17 topics', (await evalJs(`document.querySelectorAll('.guide-nav-item').length`)) === 17, String(await evalJs(`document.querySelectorAll('.guide-nav-item').length`)));
+  check('guide has 24 topics (A–H core + calculator topics)', (await evalJs(`document.querySelectorAll('.guide-nav-item').length`)) === 24, String(await evalJs(`document.querySelectorAll('.guide-nav-item').length`)));
+  check('guide has A–H core chapters', await evalJs(`['overview','quickStart','hotspotPrinciples','riserPrinciples','gatingPrinciples','campbellPrinciples','parameters','troubleshooting'].every(id => document.querySelector('.guide-nav-item[data-guide-topic="'+id+'"]'))`));
   await click('[data-close-guide]'); await wait(200);
 
   await evalJs(`location.hash = '#/calculators/riser'`); await wait(1000);
@@ -105,19 +106,18 @@ try {
   check('design center context guide', /工艺设计中心/.test(await evalJs(`document.querySelector('#guideTitle')?.textContent || ''`)));
   await click('[data-close-guide]');
 
+  check('topbar has no separate Feedback button', (await evalJs(`!document.getElementById('btnSource') && !document.getElementById('feedbackModal')`)) === true);
   await click('#btnAbout'); await wait(250);
   const about = await evalJs(`document.querySelector('#aboutModal')?.innerText || ''`);
-  check('About has v2.1.0', /v2\.1\.0/.test(about));
+  check('About has v2.3.0', /v2\.3\.0/.test(about));
   check('About has MIT/GitHub', /MIT/.test(about) && /GitHub/.test(about));
   check('About has features/bounds', /15 个计算器/.test(about) && /使用边界/.test(about));
-  await click('[data-close-about]'); await wait(150);
-
-  await click('#btnSource'); await wait(250);
-  const feedback = await evalJs(`document.querySelector('#feedbackModal')?.innerText || ''`);
+  const feedback = await evalJs(`document.querySelector('#aboutFeedback')?.innerText || ''`);
+  check('About contains feedback section', /反馈与建议/.test(feedback));
   check('Feedback has GitHub Issues', /github\.com\/thezhazhe\/CastingToolbox\/issues/.test(feedback));
   check('Feedback has email', /320451242@QQ\.COM/.test(feedback));
   check('Feedback says no automatic upload', /不会自动上传/.test(feedback));
-  await click('[data-close-modal]'); await wait(150);
+  await click('[data-close-about]'); await wait(150);
 
   await evalJs(`location.hash = '#/designCenter'`); await wait(1600);
   await importStl(STL);

@@ -105,7 +105,7 @@ export const TAGS = {
   // 通用工艺表（kw 检索 + 关联计算工具）
   density_table: ['kw:密度', 'calc:yield'],
   heat_treatment: ['mat:球铁', 'mat:铸钢', 'mat:铝合金', 'kw:热处理'],
-  pour_temp: ['kw:浇注温度', 'calc:gating'],
+  pour_temp_ranges: ['kw:浇注温度', 'calc:gating'],
   shrinkage_table: ['kw:收缩率', 'calc:shrinkage'],
   solidification_mode: ['kw:凝固', 'calc:riser'],
 
@@ -193,6 +193,13 @@ export const TAGS = {
   campbell_continuous_throttle: ['calc:campbell_gating'],
   campbell_deceleration_independent: ['calc:campbell_gating'],
   campbell_ratio_is_result: ['calc:campbell_gating'],
+  /* ---------- 318-H 工程参考卡（reference_only，不直接用于计算） ---------- */
+  reference_shrinkage: ['calc:shrinkage', 'kw:收缩率参考'],
+  reference_density: ['calc:gating', 'calc:riser', 'kw:密度参考'],
+  reference_feeding_distance: ['calc:riser', 'kw:补缩距离参考'],
+  /* ---------- 318-J 知识缺口补充（基础概念 / 模具与砂芯设计） ---------- */
+  casting_modulus_basics: ['calc:riser', 'kw:铸造模数', 'kw:热节'],
+  parting_core_design_basics: ['calc:castability', 'kw:分型面', 'kw:砂芯设计'],
 };
 
 /** 允许的标签前缀白名单 */

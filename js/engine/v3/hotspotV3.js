@@ -14,7 +14,7 @@ import { validateMesh } from '../meshValidation.js';
 import { HS_STATUS, HS_REASON } from '../hotspot.js';
 import { coarseSample, coarseSampleSliced, refineSample, refineRegion, buildGridToPt } from './sampling.js';
 import { buildModulusField, buildModulusFieldSliced } from './modulusField.js';
-import { findPeaks, multiscaleVerify, extractRegion, representativePoint, computeConfidence } from './peakRegion.js';
+import { findPeaks, multiscaleVerify, extractRegion, representativePoint, computeConfidence, filterUniformWallPlateau } from './peakRegion.js';
 import { V3_DEFAULTS } from './configV3.js';
 
 /**
@@ -142,15 +142,26 @@ export function analyzeHotspotsV3(mesh, geometry, opts = {}) {
   }
 
   // 6. 全局 NMS（跨区域合并）：距离合并 + 等高环峰合并（环形/带状热节）
-  const merged = globalNMS(refinedPeaks, o, coarse, coarseField);
-  // 诊断钩子（PHASE 24 诊断用，opt-in，零生产影响）：merged 峰摘要
+  const nmsMerged = globalNMS(refinedPeaks, o, coarse, coarseField);
+  // 诊断钩子（PHASE 24 诊断用，opt-in，零生产影响）：NMS 后候选峰摘要（G1 过滤前）
   if (o.debugMerged) {
-    debug.merged = merged.map(p => ({ M: +p.M.toFixed(2), R: +p.refField.R[p.pt].toFixed(1), pos: p.ref.pts[p.pt].map(v => +v.toFixed(0)) }));
+    debug.merged = nmsMerged.map(p => ({ M: +p.M.toFixed(2), R: +p.refField.R[p.pt].toFixed(1), pos: p.ref.pts[p.pt].map(v => +v.toFixed(0)) }));
   }
+  // 6b. G1 均匀壁厚平台过滤（任务349 A-v2 / 任务350；经验性几何过滤，不是凝固物理判断）：
+  //   复用 coarse.thin.tArr 中位厚度/薄体占比，过滤 R_peak 未超过主体中位厚度的均匀平台峰；
+  //   被过滤候选全部写入 audit（reason='uniform_wall_plateau'），不静默删除。
+  const wall = filterUniformWallPlateau(nmsMerged, coarse, o);
+  const merged = wall.kept;
+  debug.uniformWallFilter = {
+    active: wall.stats.active, samples: wall.stats.samples,
+    p50: wall.stats.p50 != null ? +wall.stats.p50.toFixed(3) : null,
+    fracThin: wall.stats.fracThin != null ? +wall.stats.fracThin.toFixed(5) : null,
+    mergedBefore: nmsMerged.length, kept: merged.length, suppressed: wall.suppressed.length,
+  };
 
   // 7. 多尺度验证 + Region + 代表点 + 置信度
   const hotspots = [];
-  const audit = [];
+  const audit = wall.suppressed.map((s, i) => ({ hotspotId: i + 1, ...s }));
   const topM = merged.length ? merged[0].M : 0;
   const topR = merged.length ? merged[0].refField.R[merged[0].pt] : 0;
   for (const p of merged) {
@@ -345,11 +356,24 @@ export async function analyzeHotspotsV3Sliced(mesh, geometry, opts = {}, yieldFn
   }
 
   // 6. 全局 NMS（与同步版同实现）
-  const merged = globalNMS(refinedPeaks, o, coarse, coarseField);
+  const nmsMerged = globalNMS(refinedPeaks, o, coarse, coarseField);
+  // 诊断钩子（与同步版一致；opt-in，零生产影响）：NMS 后候选峰摘要（G1 过滤前）
+  if (o.debugMerged) {
+    debug.merged = nmsMerged.map(p => ({ M: +p.M.toFixed(2), R: +p.refField.R[p.pt].toFixed(1), pos: p.ref.pts[p.pt].map(v => +v.toFixed(0)) }));
+  }
+  // 6b. G1 均匀壁厚平台过滤（与同步版同一共享纯函数）
+  const wall = filterUniformWallPlateau(nmsMerged, coarse, o);
+  const merged = wall.kept;
+  debug.uniformWallFilter = {
+    active: wall.stats.active, samples: wall.stats.samples,
+    p50: wall.stats.p50 != null ? +wall.stats.p50.toFixed(3) : null,
+    fracThin: wall.stats.fracThin != null ? +wall.stats.fracThin.toFixed(5) : null,
+    mergedBefore: nmsMerged.length, kept: merged.length, suppressed: wall.suppressed.length,
+  };
 
   // 7. 多尺度验证 + Region + 代表点 + 置信度（全部同步——O(N) 毫秒级）
   const hotspots = [];
-  const audit = [];
+  const audit = wall.suppressed.map((s, i) => ({ hotspotId: i + 1, ...s }));
   const topM = merged.length ? merged[0].M : 0;
   const topR = merged.length ? merged[0].refField.R[merged[0].pt] : 0;
   for (const p of merged) {

@@ -188,7 +188,7 @@ export const tests = [
     },
   },
   {
-    name: '29-G1-2 LOW_CONFIDENCE → riser blocked(low_confidence)；NO_HOTSPOT(真均匀) → wallHot 兜底+note',
+    name: '29-G1-2 LOW_CONFIDENCE → riser blocked(low_confidence)；NO_HOTSPOT → 无人工 Mc 阻断，人工 Mc 放行',
     fn: () => {
       proj.reset();
       proj.set('material.family', '球铁', proj.SRC.USER_INPUT, proj.CONF.USER_CONFIRMED);
@@ -205,15 +205,21 @@ export const tests = [
       const r2 = manifestOf('riser').calculate();
       assert(r2 && !r2.blocked && Math.abs(r2.Mc - 15) < 1e-9,
         `用户显式 Mc 应放行（实际 ${JSON.stringify(r2)?.slice(0, 80)}）`);
-      // NO_HOTSPOT（真均匀件）→ wallHot 兜底 + note 标注（合理兜底，非静默）
+      // NO_HOTSPOT（无人工 Mc）→ 不再 wallHot 兜底：明确阻断
       proj.reset();
       proj.set('material.family', '球铁', proj.SRC.USER_INPUT, proj.CONF.USER_CONFIRMED);
       proj.set('geometry.blankWeightKg', 10, proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.HIGH);
       proj.set('process.wallHot', 12, proj.SRC.DERIVED, proj.CONF.MEDIUM);
       proj.set('hotspots.status', 'NO_HOTSPOT', proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.MEDIUM);
       const r3 = manifestOf('riser').calculate();
-      assert(r3 && !r3.blocked && Math.abs(r3.Mc - 12) < 1e-9, 'NO_HOTSPOT 应 wallHot 兜底计算');
-      assert(r3.note && r3.note.includes('主体壁厚'), `应标注估算来源 note（实际 ${r3.note}）`);
+      assert(r3 && r3.blocked === true && r3.reason === 'no_hotspot',
+        `NO_HOTSPOT 无人工 Mc 应 blocked(no_hotspot)（实际 ${JSON.stringify(r3)?.slice(0, 100)}）`);
+      assert(r3.note && /人工填写/.test(r3.note), `应提示人工填写 Mc（实际 ${r3.note}）`);
+      // 人工 Mc 是唯一放行入口
+      proj.set('process.mcHotspot', 15, proj.SRC.USER_OVERRIDE, proj.CONF.USER_CONFIRMED);
+      const r4 = manifestOf('riser').calculate();
+      assert(r4 && !r4.blocked && Math.abs(r4.Mc - 15) < 1e-9,
+        `NO_HOTSPOT + 人工 Mc 应放行（实际 ${JSON.stringify(r4)?.slice(0, 80)}）`);
     },
   },
   // ================= G2 optionalInputs 生命周期（41.txt 三 P1-40） =================

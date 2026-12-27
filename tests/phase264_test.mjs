@@ -16,10 +16,11 @@ const near = (a, b, t, m) => { if (!(Math.abs(a - b) <= t)) throw new Error(`${m
 
 export const tests = [
   {
-    name: '264-A1 六图注册表完整、保留原始 SVG、中文文件名与限定说明',
+    name: '264-A1 注册表完整、保留原始 SVG、中文文件名与限定说明（任务353 扩充为 8 张：fig1–fig6 + Campbell fig7/fig8）',
     fn: () => {
-      assert(PROCESS_FIGURE_KEYS.length === 6, '必须正好六张图');
-      const must = ['fig1', 'fig2', 'fig3', 'fig4', 'fig5', 'fig6'];
+      /* 任务353：共享图示注册表新增 Campbell 结果区两张工程参考图 fig7/fig8；原六图全部断言保留并同样覆盖新增两图。 */
+      assert(PROCESS_FIGURE_KEYS.length === 8, '必须正好八张图（fig1–fig6 + fig7/fig8）');
+      const must = ['fig1', 'fig2', 'fig3', 'fig4', 'fig5', 'fig6', 'fig7', 'fig8'];
       for (const k of must) {
         const f = PROCESS_FIGURES[k];
         assert(f && f.key === k, `${k} 缺失`);

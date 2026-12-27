@@ -161,13 +161,10 @@ try {
 
   results.push(await collect('home'));
 
-  // 弹窗
+  // 弹窗（任务351：反馈已合并入关于窗口）
   await evalJs(`document.getElementById('btnAbout')?.click()`); await wait(400);
-  results.push(await collect('modal:about'));
+  results.push(await collect('modal:about+feedback'));
   await evalJs(`document.getElementById('aboutModal').hidden = true`);
-  await evalJs(`document.getElementById('btnSource')?.click()`); await wait(400);
-  results.push(await collect('modal:feedback'));
-  await evalJs(`document.getElementById('feedbackModal').hidden = true`);
   await evalJs(`document.getElementById('ctxEdit')?.click()`); await wait(500);
   results.push(await collect('modal:ctx'));
   await evalJs(`document.getElementById('ctxModal').hidden = true`);

@@ -59,5 +59,7 @@
     "chapter": "粘砂缺陷"
   },
   "confidence": "high",
-  "reliability": "A"
+  "reliability": "A",
+  "sourceRefs": [{"sourceId": "SRC-BOOK-AFS", "chapter": "CH14 Metal Penetration", "status": "SOURCE_REGISTERED", "note": "仅登记来源与章节；页码未回原图确认，未填写。"}, {"sourceId": "SRC-BOOK-CCH", "chapter": "粘砂缺陷", "status": "SOURCE_REGISTERED", "note": "仅登记来源与章节；页码未回原图确认，未填写。"}],
+  "evidenceStatus": ["SOURCE_REGISTERED"]
 }

@@ -42,7 +42,7 @@ function open(input, q, k, c, onGo) {
   if (!dd) { dd = document.createElement('div'); dd.className = 'search-drop'; wrap.appendChild(dd); }
   const items = [
     ...c.map(x => ({ html: `<span class="sd-icon">${x.icon}</span><span class="sd-title">${esc(x.name)}</span><span class="sd-sub">计算工具</span>`, go: () => { location.hash = '#/calculators/' + x.id; } })),
-    ...k.map(x => ({ html: `<span class="sd-icon">📖</span><span class="sd-title">${esc(x.doc.title)}</span><span class="sd-sub">${CAT_NAME[x.cat] || x.cat}</span>`, go: () => onGo(q) })),
+    ...k.map(x => ({ html: `<span class="sd-icon">${x.doc._cat === 'cases' ? '🧾' : '📖'}</span><span class="sd-title">${esc(x.doc.title)}</span><span class="sd-sub">${CAT_NAME[x.cat] || x.cat}</span>`, go: () => onGo(q) })),
   ].slice(0, 8);
   if (!items.length) { close(input); return; }
   dd.innerHTML = items.map((it, i) => `<button class="sd-item" data-i="${i}">${it.html}</button>`).join('');

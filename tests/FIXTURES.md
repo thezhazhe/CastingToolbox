@@ -22,3 +22,12 @@ node tests/runner.mjs                   # 再跑一次，跳过的文件会自�
 
 `tests/golden` 里的小件（`cube50.stl` / `plate20.stl` / `cylinder100.stl` / `tube_wall10.stl`，合计 <0.2MB）
 **是入库的**，所以大部分测试开箱即可运行。
+
+## 运行 npm test 的环境前置（任务 359 补齐）
+
+- **Node 依赖**：`js/engine/*` 以裸说明符 `import 'three'` / `import 'three-mesh-bvh'` 引入渲染库（浏览器里由 `index.html` 的 importmap 指向 `./vendor/`；Node 里由 node_modules 解析）。这两个**仅测试用**的开发依赖已声明在 `package.json` 的 `devDependencies`（`three@0.160.0`、`three-mesh-bvh@0.9.13`，与 `vendor/` 下文件逐字节一致）并锁定在 `package-lock.json`。
+  新克隆先执行 `npm ci`（需要 Node.js 18+；发布验证用 Node.js 24.18.0），再 `npm test`。不运行 Node 测试时不需要安装它们。
+- **AndroidManifest**：`tests/phase73_test.mjs` / `tests/phase98_test.mjs` 读取的是**入库**的 `android/AndroidManifest.xml`（versionName 必须等于 `js/version.js` 的 VERSION）。本地 `dist/apk/project/AndroidManifest.xml` 被 `.gitignore` 忽略，仅供 APK 构建使用，修改版本时要保持同值。
+- **浏览器测试**（`scripts/browser_*.mjs`，不进 `npm test`）：需要本机 Edge（`C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe`）与本地服务器（多数脚本会在 8090 不可达时自行启动 `serve.js`）；截图/profile 写到 `screenshots/`、`_edge_*/`（均被忽略）。`scripts/browser_step310_test.mjs`（STEP/STP 端到端，真实 occt-wasm 转换）**需要仓库外样本目录** `D:\CDXProject\CastingResearch\StepToStl309\samples`（`ALR3050S.STEP`、`boss-plate-generated.stp`、`s1-c5-214.stp`、`as1_pe_203.stp`、`corrupt.step`），并会把结果写入 `tests/experiments/out/browser_step310.json`（被忽略）；缺少样本时该脚本不能运行，不属于 `npm test` 的可复现范围。
+- **已知会写文件的测试**：`tests/phase47_test.mjs` 会重写 `docs/_p47/pour_time_matrix.csv`（已入库、内容确定性）；其余 Node 测试只读。
+- **历史独立脚本**：`tests/hotspot_v2_test.mjs` 为性能门禁（8 秒阈值），在 runner 中作为独立脚本自报结果、不计入功能通过/失败统计，详见测试报告。

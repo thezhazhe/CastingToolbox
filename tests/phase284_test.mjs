@@ -24,9 +24,10 @@ export const tests = [
       assert(i('riser') < i('gating'), `riser(${i('riser')}) 必须先于 gating(${i('gating')})`);
       assert(i('gating') < i('yield') && i('riser') < i('yield'), 'yield 依赖 gating+riser，必须在其后');
       assert(i('yield') < i('charge'), 'charge 依赖 yield/gating，必须在其后');
-      // riser/gating 均不消费 results（无 results 依赖 → 顺序调整不破坏任何计算器）
+      // riser 独立计算不消费 results；gating 自任务344起需接收 results：
+      // Campbell 方式A读取本次 results.riser 的实际冒口重量（经典分支仍不读取该依赖）。
       assert(manifest('riser').calculate.length === 0, 'riser calculate 不应接收 results');
-      assert(manifest('gating').calculate.length === 0, 'gating calculate 不应接收 results');
+      assert(manifest('gating').calculate.length >= 1, 'gating calculate 需接收 results（任务344方式A冒口实际重量依赖）');
       // 所有 id 均有 manifest 条目（顺序中无幽灵项）
       assert(RUN_ORDER.every(id => manifest(id)), 'RUN_ORDER 每项都应有 manifest');
     },
@@ -50,26 +51,28 @@ export const tests = [
     },
   },
   {
-    name: '28.4-3 riser 无热结时用户显式 mcHotspot 优先（输入不再被静默忽略）',
+    name: '28.4-3 riser NO_HOTSPOT 无自动兜底；用户显式 mcHotspot 优先并放行',
     fn: () => {
       proj.reset();
       proj.set('material.family', '球铁', proj.SRC.USER_INPUT, proj.CONF.USER_CONFIRMED);
       proj.set('geometry.blankWeightKg', 10, proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.HIGH);
+      proj.set('hotspots.status', 'NO_HOTSPOT', proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.MEDIUM);
       proj.set('process.wallHot', 12, proj.SRC.DERIVED, proj.CONF.MEDIUM);
-      // 无热结 + mcHotspot 未填（DEFAULT 0）→ 用 wallHot
+      // 无热结 + 没有人工 Mc → 阻断（不再用 wallHot）
       const r1 = manifest('riser').calculate();
-      assert(r1 && Math.abs(r1.Mc - 12) < 1e-9, `无热结默认应取 wallHot=12（实际 ${r1?.Mc}）`);
-      // 无热结 + 用户显式填 mcHotspot=15（USER_OVERRIDE）→ 用户值优先
+      assert(r1 && r1.blocked === true && r1.reason === 'no_hotspot', '无热结无人工 Mc 应阻断');
+      // 无热结 + 用户显式填 mcHotspot=15（USER_OVERRIDE）→ 用户值放行
       proj.set('process.mcHotspot', 15, proj.SRC.USER_OVERRIDE, proj.CONF.USER_CONFIRMED);
       const r2 = manifest('riser').calculate();
       assert(r2 && Math.abs(r2.Mc - 15) < 1e-9, `无热结+用户显式 mcHotspot 应取 15（实际 ${r2?.Mc}）`);
-      // 无热结 + mcHotspot 是自动来源（STL_GEOMETRY_ANALYSIS）→ 仍用 wallHot（自动值不误用）
+      // 无热结 + mcHotspot 是自动来源（STL_GEOMETRY_ANALYSIS）→ 仍阻断
       proj.set('process.mcHotspot', 30, proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.HIGH);
       const r3 = manifest('riser').calculate();
-      assert(r3 && Math.abs(r3.Mc - 12) < 1e-9, `无热结+自动 mcHotspot 仍应取 wallHot=12（实际 ${r3?.Mc}）`);
+      assert(r3 && r3.blocked === true && r3.reason === 'no_hotspot', '无热结+自动 mcHotspot 仍应阻断');
       // 有热结 → 仍用 mcHotspot（原有语义不变；PHASE 29 门禁要求完整状态 status+items）
       proj.set('hotspots.status', 'ok', proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.MEDIUM);
       proj.set('hotspots.items', [{ id: 1, mc: 30 }], proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.MEDIUM);
+      proj.set('process.mcHotspot', 30, proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.HIGH);
       const r4 = manifest('riser').calculate();
       assert(r4 && Math.abs(r4.Mc - 30) < 1e-9, `有热结应取 mcHotspot=30（实际 ${r4?.Mc}）`);
     },

@@ -23,6 +23,8 @@ const MIME = {
   '.jpg':  'image/jpeg',
   '.svg':  'image/svg+xml',
   '.ico':  'image/x-icon',
+  '.wasm': 'application/wasm',
+  '.stl':  'application/octet-stream',   // 与 serve.js 对齐（任务 359：两服务器 MIME 漂移修正）
 };
 
 const server = http.createServer((req, res) => {
@@ -73,6 +75,7 @@ process.on('SIGINT', () => { cleanup(); process.exit(0); });
 process.on('SIGTERM', () => { cleanup(); process.exit(0); });
 
 function openBrowser(port) {
+  if (process.env.CT_NO_OPEN) return;   // 自动化/EXE 测试用：不弹默认浏览器（任务 359）
   try { exec('start "" "http://localhost:' + port + '/"', () => {}); } catch (_) {}
 }
 

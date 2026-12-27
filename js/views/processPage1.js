@@ -124,8 +124,31 @@ export function buildPage1Data(pack) {
   const hsReasonRaw = v('hotspots.reason') || '';
   const hsReason = HS_NOTE[hsReasonRaw] || '';
   const qty = v('production.qty') || 0;
-  const level = reliabilityLevel({ geomStatus, hsStatus });
-  const mcVal = hsStatus === 'ok' && hsItems.length ? (v('process.mcHotspot') || 0) : null;
+  const mcPSrc = ps('process.mcHotspot');
+  const wallPSrc = ps('process.wallHot');
+  /* 301 B1/A1：勾选只在 status=ok 时生效；有勾选时主设计 Mc = 已选热结的最大 Mc
+     （与 calcManifest 多热结路径的 primary 同口径）。 */
+  const picks = hsStatus === 'ok'
+    ? (v('process.hsPick') || []).filter(p => p && p.id != null && p.mc > 0 && hsItems.some(h => h.id === p.id))
+    : [];
+  // 勾选值允许用户保留更多小数（与 calcManifest/主面板一样按原值计算），
+  //   这里不套用自动值的 0.1 mm 取整，否则会出现“显示 14.0、计算 14.04”。
+  const pickedMc = picks.length ? Math.max(...picks.map(p => p.mc)) : null;
+  const mcUser = !!mcPSrc && (mcPSrc.src === 'USER_OVERRIDE' || mcPSrc.src === 'USER_INPUT') && mcPSrc.v > 0;
+  // 旧版 wallHot 历史人工值（仅 NO_HOTSPOT）仍与 calcManifest 兼容分支同口径。
+  const wallManual = hsStatus === 'NO_HOTSPOT' && !!wallPSrc
+    && (wallPSrc.src === 'USER_OVERRIDE' || wallPSrc.src === 'USER_INPUT') && wallPSrc.v > 0;
+  const mcManual = mcUser || wallManual;
+  // 299：NO_HOTSPOT 无人工 Mc 时自动冒口被阻断；页面状态必须与真实门禁一致。
+  const blockedNoHotspot = hsStatus === 'NO_HOTSPOT' && !mcManual;
+  const level = blockedNoHotspot ? 'BLOCK_AUTO_RECOMMEND' : reliabilityLevel({ geomStatus, hsStatus });
+  const mcVal = pickedMc != null
+    ? pickedMc
+    : hsStatus === 'ok' && hsItems.length
+      ? (v('process.mcHotspot') || 0)
+      : (hsStatus === 'NO_HOTSPOT' && mcManual
+      ? (mcUser ? (v('process.mcHotspot') || 0) : (v('process.wallHot') || 0))
+      : null);
 
   const A = [];
   const aRow = (key, label, value, unit, srcPath, ok = null, note = null) => {
@@ -143,11 +166,15 @@ export function buildPage1Data(pack) {
   aRow('hsN', tr('热节数量'), hsItems.length ? tr('{n} 个', [hsItems.length]) : (hasStl ? tr('{n} 个', [0]) : '—'), '', null);
   // PHASE V2.0-06A1（113.txt §四.1）：自动 Mc 在本页也必须就地标明是未验证的估计值
   //   —— 与结果页 mcSourceLine 同一口径，避免一处提示风险、另一处仍显示为确定值。
-  const mcPSrc = ps('process.mcHotspot');
-  const mcAuto = mcVal != null && !!mcPSrc
+  const mcAuto = pickedMc == null && mcVal != null && !mcManual && !!mcPSrc
     && mcPSrc.src !== 'USER_OVERRIDE' && mcPSrc.src !== 'USER_INPUT';
-  aRow('mc', tr('最大热节 Mc'), mcVal != null ? fmtN(mcVal, 1) : (hsStatus === 'NO_HOTSPOT' ? tr('（无热结 → 冒口按主体壁厚/2 估算）') : null), 'mm', 'process.mcHotspot', null,
-    mcAuto ? tr('自动估计值，尚未验证适用于所有几何（板状/长条状热节可能偏低）—— 请核对热节壁厚后确认') : null);
+  const mcSrcPath = pickedMc != null ? null : (wallManual && !mcUser ? 'process.wallHot' : 'process.mcHotspot');
+  const mcNote = pickedMc != null
+    ? tr('已勾选 {n} 个热结：主冒口取各自 Mc 的最大值。', [picks.length])
+    : (mcAuto ? tr('自动估计值，尚未验证适用于所有几何（板状/长条状热节可能偏低）—— 请核对热节壁厚后确认')
+      : (blockedNoHotspot ? tr('自动 Mc 已停用；请在冒口设计人工填写 Mc 后重新分析。') : null));
+  aRow('mc', tr('最大热节 Mc'), mcVal != null ? fmtN(mcVal, pickedMc != null ? 2 : 1)
+    : (hsStatus === 'NO_HOTSPOT' ? tr('（未识别可靠热节 → 需人工填写；不自动估算）') : null), 'mm', mcSrcPath, null, mcNote);
 
   // 状态/置信度行 + 状态长提示
   const statusChipCls = level === 'BLOCK_AUTO_RECOMMEND' ? 'dc-chip-bad'
@@ -156,9 +183,10 @@ export function buildPage1Data(pack) {
   if (hasStl && hsStatus === 'ok') statusText = tr('✅ {n} 个热结 · 分析正常', [hsItems.length]);
   // PHASE 71.5 诚实口径：uniform（真均匀）≠ no_candidate（未达阈值），后者不冒充"均匀属正常"
   else if (hasStl && hsStatus === 'NO_HOTSPOT') {
-    statusText = hsReasonRaw === 'uniform'
+    const base = hsReasonRaw === 'uniform'
       ? tr('未检出热结（模型壁厚均匀，无相对厚区）')
       : tr('未检出热结候选（未达检出阈值；不排除复杂结构/薄特征超采样能力）');
+    statusText = base + (mcManual ? tr(' · 已人工填写 Mc') : tr(' · 无自动 Mc，需人工填写'));
   }
   const A_status = { label: tr('Hotspot 状态 / 置信度'), value: statusText, chip: statusChipCls,
     note: hsItems.some(h => h.confidence) ? tr('逐结置信度：') + hsItems.map(h => `${h.id}:${Math.round((h.confidence || 0) * 100)}%`).join(' · ') : (hsStatus === 'ok' ? tr('置信度达标（自动建议可用）') : '') };
@@ -240,10 +268,10 @@ export function buildPage1Data(pack) {
      压缩成 notes 单行提示，不随卡片一起删掉。 */
   const notes = [];
   if (hsStatus === 'ok' && hsItems.length > 1) {
-    notes.push({ cls: 'warn', text: tr('多热结（{n} 处）：V1 不做分区补缩自动划分——请在左栏「热结列表」里勾选「参与冒口」的热结（可多选，各自出冒口方案），未勾选的不计算；不勾选时按主热结 H1 设计。', [hsItems.length]) });
+    notes.push({ cls: 'warn', text: tr('多热结（{n} 处）：V1 不做分区补缩自动划分——请在左栏「热结列表」里勾选「参与冒口」的热结（可多选，各自出冒口方案），未勾选的不计算；不勾选时按最大设计 Mc 的热结设计。', [hsItems.length]) });
   }
   if (hsStatus === 'NO_HOTSPOT' && hsReasonRaw !== 'uniform') {
-    notes.push({ cls: 'warn', text: tr('未检出热结候选：未发现明显厚大区域——复杂薄壁/加厚结构可能超出采样分辨率（引擎限制），自动冒口按主体壁厚保守估算，建议结合工艺复核。') });
+    notes.push({ cls: 'warn', text: tr('未检出热结候选：未发现明显厚大区域——复杂薄壁/加厚结构可能超出采样分辨率（引擎限制）；自动冒口 Mc 已停用，请人工确认热节后填写 Mc。') });
   }
   const thickRatio = thinnRatioOf(wallMax, body);
   if (body > 0 && wallMax > 0 && thickRatio >= THICK_RATIO_WARN) {
@@ -269,12 +297,13 @@ export function buildPage1Data(pack) {
     C.push({
       key: 'machining', title: tr('加工余量'), chip: ma.unsupported ? tr('无标准档') : tr(ma.methodLabel || ''),
       chipCls: ma.unsupported ? 'warn' : 'ok',
-      // 小余量（<5mm）保留两位小数（0.55 不应显示成 0.6）
-      value: ma.unsupported ? '—' : fmtN(ma.mid, Math.abs(ma.mid) < 5 ? 2 : 1) + ' mm',
+      /* 任务346：主展示改为原有推荐范围（不改变 min/max 计算）；范围保留两位/一位小数规则与原展示一致。 */
+      value: ma.unsupported ? '—' : `${fmtN(ma.min, 1)}～${fmtN(ma.max, 1)} mm`,
       lines: [ma.unsupported
         ? { cls: 'warn', text: ma.note || tr('该工艺 × 材质无标准 RMA 等级') }
-        : { cls: 'info', text: tr('推荐范围 {a}~{b} mm（RMAG {c} · GB/T 42124.3-2025 口径，代替 GB/T 6414-2017）', [fmtN(ma.min, 1), fmtN(ma.max, 1), (ma.grades || []).join('~')]) },
-          { cls: 'info', text: tr('推荐值 {v} mm 取范围中值（工具推荐规则，不是标准强制值）', [fmtN(ma.mid, Math.abs(ma.mid) < 5 ? 2 : 1)]) }],
+        : { cls: 'info', text: tr('RMAG {c} · GB/T 42124.3-2025 口径，代替 GB/T 6414-2017', [(ma.grades || []).join('~')]) },
+          { cls: 'info', text: tr('推荐值 {v} mm 取范围中值（工具推荐规则，不是标准强制值）', [fmtN(ma.mid, Math.abs(ma.mid) < 5 ? 2 : 1)]) },
+          { cls: 'info', text: tr('当铸造精度不足或尺寸风险较高时，建议优先考虑取较大值。') }],
     });
   }
 
@@ -290,7 +319,7 @@ export function buildPage1Data(pack) {
   if (!risks.length && !hasStl) risks.push({ cls: 'info', text: hasStl === false ? tr('（未导入 STL——手动参数模式，无检测信号）') : '—' });
 
   return { A, C, statusChip: statusChipCls, hsStatus, hsItems, hsReason, fam, matKey, maxDim, body, wallMax,
-    B, tip, risks, notes, hasStl, manual, level, thinLine };
+    B, tip, risks, notes, hasStl, manual, level, thinLine, mcManual };
 }
 
 /* ============================================================
@@ -319,7 +348,9 @@ export function page1Html(d) {
     ? tr('检出低置信度热结候选（{r}）——未获得足够可信热结分析，自动冒口建议已阻止；可手工输入热节模数 Mc 后继续。', [esc(tr(d.hsReason))])
     : (!d.hsItems.length && d.hsStatus === 'INSUFFICIENT_RESOLUTION'
       ? tr('热结分析未能完成（{r}）——无法可靠判断热结，自动冒口建议已阻止；可检查模型尺度/网格质量后重新导入，或手工输入 Mc。', [esc(tr(d.hsReason))])
-      : '');
+      : (!d.hsItems.length && d.hsStatus === 'NO_HOTSPOT' && !d.mcManual
+        ? tr('未识别到可靠热节：没有可自动确认的 Mc，自动冒口建议已阻止。请在参数面板「冒口设计」人工填写 Mc 并经工艺确认后重新分析；未填写时不会自动估算。')
+        : ''));
   const hsNotice = hsNoticeMsg ? `<div class="dc-blocked" style="margin-top:8px">${hsNoticeMsg}</div>` : '';
 
   // PHASE 78（78.txt 六）：只保留 4 张关键卡片 + 必要提示条（做减法，不是做加法）

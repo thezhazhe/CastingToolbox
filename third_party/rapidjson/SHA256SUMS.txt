@@ -1,0 +1,2 @@
+bf7ced29704a1e696fbccf2a2b4ea068e7774fa37f6d7dd4039d0787f8bed98e  rapidjson-v1.1.0.tar.gz
+7c7f3b21040a8e3a5a266af994d5d8c62c18d8cb7e5b6157ffa628e7840adc97  rapidjson-1.1.0-const-member.patch

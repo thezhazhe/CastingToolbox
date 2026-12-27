@@ -242,7 +242,7 @@ const STATES = [
   { st: 'ok', items: [{ id: 1, mc: 10.3 }, { id: 2, mc: 6.8 }], reason: '', mc: 10.3,
     must: /STL 热结检测/, mustNot: /主体壁厚 ÷ 2/, blocked: false },
   { st: 'NO_HOTSPOT', items: [], reason: 'no_candidate', mc: 0,
-    must: /主体壁厚 ÷ 2/, mustNot: /来源：STL 热结检测/, blocked: false },
+    must: /人工填写/, mustNot: /来源：STL 热结检测/, blocked: true },
   // S0 查出的两处相反文案：这两态下 calcManifest 是 blocked，界面**不能说**成正常来源
   { st: 'LOW_CONFIDENCE', items: [{ id: 1, mc: 10.3 }], reason: 'all_low_confidence', mc: 0,
     must: /不会/, mustNot: /来源：STL 热结检测/, blocked: true },
@@ -371,7 +371,10 @@ await cancelParams();
    9 · 七个标准视图按钮（真实鼠标，146 §5 既有防线不得回退）
    ============================================================ */
 await send('Page.navigate', { url: URL + '?hsDebug=1#/designCenter' });
-await wait(1200);
+/* V2.3.0（332.txt）测试稳定性：固定等待 1200ms 在冷启动/较慢环境下可能在应用挂载前就 importStl
+   （#dc_file 尚不存在 → files=0）；改为等待设计中心挂载完成（只改等待方式，断言一字未动）。 */
+await poll(`document.querySelector('#dc_file') ? 1 : 0`, 15000, 200);
+await wait(400);
 await importStl('cube50.stl');
 await poll(`window.__view3d ? 1 : 0`, 90000, 500);
 await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });

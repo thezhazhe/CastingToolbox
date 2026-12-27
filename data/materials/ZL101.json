@@ -57,5 +57,7 @@
     "book": "GB/T 1173-2013 铸造铝合金",
     "chapter": "常用铸造铝合金"
   },
-  "confidence": "medium-high"
+  "confidence": "medium-high",
+  "sourceRefs": [{"sourceId": "SRC-STD-GB1173", "chapter": "常用铸造铝合金", "status": "SOURCE_REGISTERED", "note": "仅登记来源与章节；页码未回原图确认，未填写。"}],
+  "evidenceStatus": ["SOURCE_REGISTERED"]
 }

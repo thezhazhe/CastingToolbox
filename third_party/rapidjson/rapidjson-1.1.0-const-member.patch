@@ -1,0 +1,11 @@
+--- a/include/rapidjson/document.h
++++ b/include/rapidjson/document.h
+@@ -316,7 +316,7 @@
+ 
+     GenericStringRef(const GenericStringRef& rhs) : s(rhs.s), length(rhs.length) {}
+ 
+-    GenericStringRef& operator=(const GenericStringRef& rhs) { s = rhs.s; length = rhs.length; }
++    GenericStringRef& operator=(const GenericStringRef& rhs) { this->~GenericStringRef(); new (this) GenericStringRef(rhs); return *this; }
+ 
+     //! implicit conversion to plain CharType pointer
+     operator const Ch *() const { return s; }

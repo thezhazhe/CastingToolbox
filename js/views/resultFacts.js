@@ -34,9 +34,14 @@ export function rhInfo() {
   };
 }
 
+/** V2.3.0（332.txt C阶段）：是否为 Campbell 浇注系统结果（与经典结果隔离；不进经典有效性/账本）。 */
+export const isCampbellGating = (g) => !!g && g.gatingMode === 'campbell';
+
 /** 浇注系统是否给出物理上可用的静压头/阻流面积（不改变计算结果，只给出有效性）。 */
 export function gatingValidity(g) {
   if (!g) return { ok: true, level: null, code: null };
+  /* Campbell 结果没有经典 Hp/A 字段，不得套用经典 P0 有效性判断（隔离，非放宽）。 */
+  if (isCampbellGating(g)) return { ok: true, level: null, code: null };
   if (!(pos(g.Hp))) {
     return {
       ok: false, level: 'P0', code: 'gating_hp_invalid',
@@ -54,7 +59,7 @@ export function gatingValidity(g) {
 
 /** 浇注系统展示事实：结果页卡片与报告共用（数值全部来自 runGating 输出）。 */
 export function gatingFacts(g, results = {}) {
-  if (!g) return null;
+  if (!g || isCampbellGating(g)) return null;   // Campbell 结果走独立展示分支，不混经典事实/账本
   const y = results?.yield || null;
   const ledger = buildYieldLedger({
     cav: g.cav, blankWt: g.pw, pourWt: g.G,
@@ -186,7 +191,7 @@ export function collectRisks(results = {}, opts = {}) {
   const out = [];
   const g = results?.gating;
   const r = results?.riser;
-  if (g) {
+  if (g && !isCampbellGating(g)) {
     const v = gatingValidity(g);
     if (!v.ok) out.push({ level: 'P0', code: v.code, textKey: v.textKey, actionPath: 'process.riserHeight' });
     if (g.vState === 'high') {
@@ -213,7 +218,7 @@ export function collectRisks(results = {}, opts = {}) {
          · 旧体积模型已确认不是设计判据，且用户明确要求不再提示采取行动；
          · Mc 估计值说明改为冒口结果底部的一行普通文字（见 resultsCenter）；
          · 实际出品率不再由工具推算展示，人工回算入口在独立计算器。 */
-    if (g && !rhInfo().isUser) {
+    if (g && !isCampbellGating(g) && !rhInfo().isUser) {
       out.push({
         level: 'P1', code: 'rh_not_user_specified',
         textKey: 'RH 未指定：浇注系统按 RH = 0 计算。请按实际冒口位置填写 RH 并复核 Hp。',

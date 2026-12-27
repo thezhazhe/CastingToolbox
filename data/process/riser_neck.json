@@ -27,5 +27,7 @@
     "book": "铸造手册 第5卷 铸造工艺",
     "chapter": "冒口设计"
   },
-  "confidence": "medium-high"
+  "confidence": "medium-high",
+  "sourceRefs": [{"sourceId": "SRC-BOOK-01-V5", "chapter": "冒口设计", "status": "SOURCE_REGISTERED", "note": "仅登记来源与章节；页码未回原图确认，未填写。"}],
+  "evidenceStatus": ["SOURCE_REGISTERED"]
 }

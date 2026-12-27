@@ -64,5 +64,7 @@
     "chapter": "Rule 2/4/5 · 气孔缺陷"
   },
   "confidence": "high",
-  "reliability": "A"
+  "reliability": "A",
+  "sourceRefs": [{"sourceId": "SRC-BOOK-CCH", "chapter": "Rule 2/4/5", "status": "SOURCE_REGISTERED", "note": "仅登记来源与章节；页码未回原图确认，未填写。"}, {"sourceId": "SRC-BOOK-AFS", "chapter": "CH8 Gas", "status": "SOURCE_REGISTERED", "note": "仅登记来源与章节；页码未回原图确认，未填写。"}],
+  "evidenceStatus": ["SOURCE_REGISTERED"]
 }

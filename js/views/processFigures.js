@@ -40,6 +40,17 @@ const FIGURE_COPY = {
     hint: '常规砂型重力浇注中，浇口窝帮助液流减速和转向。',
     note: '常规砂型重力浇注参考，不适用于直接指导所有浇注系统；不暗示所有浇注系统都必须设置传统浇口窝，具体窝径、窝深需按工艺确认。',
   },
+  /* 任务353：Campbell 结果区两张工程参考图（仅在 Campbell 结果中显示；图源为原始 HTML 内嵌 SVG 逐字提取） */
+  fig7: {
+    title: '坎贝尔浇注系统整体参考',
+    hint: '底注顶浇系统立体示意与截面示意：各组成部分及相对位置。',
+    note: '以下为坎贝尔方法的工程结构参考，用于辅助理解浇注系统布局，不代表当前计算结果的实际结构尺寸或完整设计验证。',
+  },
+  fig8: {
+    title: '坎贝尔推荐的偏置式浇口杯结构',
+    hint: '偏置式浇口杯三个视图 (a)(b)(c) 的结构示意。',
+    note: '以下为坎贝尔方法的工程结构参考，用于辅助理解浇注系统布局，不代表当前计算结果的实际结构尺寸或完整设计验证。',
+  },
 };
 
 function ensureOverlay() {
@@ -134,9 +145,11 @@ export function openProcessFigure(key) {
   overlay.classList.remove('is-zoomed');
   const zoomBtn = overlay.querySelector('[data-fig-zoom]');
   if (zoomBtn) zoomBtn.textContent = '放大';
-  overlay.querySelector('#ct-fig-title').textContent = fig.title;
+  /* 任务353：标题/限定说明走 tr()（中文原文即 key）。既有 fig1–fig6 在英文词典中无对应词条，
+     查表落空仍原样返回中文，行为不变；fig7/fig8 补充英文词条后英文界面弹窗标题/限定说明为英文。 */
+  overlay.querySelector('#ct-fig-title').textContent = tr(fig.title);
   overlay.querySelector('#ct-fig-sub').textContent = tr('中文示意图 · 原始几何与工程文字保留');
-  overlay.querySelector('#ct-fig-disclaimer').textContent = fig.disclaimer;
+  overlay.querySelector('#ct-fig-disclaimer').textContent = tr(fig.disclaimer);
   overlay.querySelector('#ct-fig-svg').innerHTML = fig.svg;
   overlay.querySelector('#ct-fig-notes').innerHTML = fig.notes;
   overlay.hidden = false;
@@ -157,7 +170,8 @@ export function downloadCurrentFigure() {
   const overlay = document.getElementById('ct-fig-overlay');
   const fig = overlay && PROCESS_FIGURES[overlay.dataset.figure];
   if (!fig) return;
-  const blob = new Blob([fig.svg], { type: 'image/svg+xml;charset=utf-8' });
+  /* 任务353：fig7 屏显为两张原始 SVG 上下堆叠；下载用单根节点 downloadSvg（嵌套两图，合法 .svg 文件）。 */
+  const blob = new Blob([fig.downloadSvg || fig.svg], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

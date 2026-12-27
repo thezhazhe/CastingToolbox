@@ -146,6 +146,7 @@ try {
         mc: h.mc, vol: h.regionVolumeCm3,
       })),
       minSize: v.minSize || null,
+      diag: v.bounds?.diagonal || null,
     });
   })()`, returnByValue: true });
   const view = JSON.parse(r.result.value);
@@ -153,8 +154,9 @@ try {
   check(`热结 marker 数量 = 5（真实 ALHR4510）`, view.count >= 1, `count=${view.count}`);
   const allR = view.markers?.map(m => m.radius) || [];
   const allPos = view.markers?.map(m => m.pos) || [];
-  check('marker 半径 ≥ 2.5mm（可见下限）', allR.every(rr => rr >= 2.5), `r=[${allR.join(',')}]`);
-  check('marker 半径 ≤ 模型 1/4（不遮零件）', view.minSize ? allR.every(rr => rr <= view.minSize / 4 + 0.01) : true, `minSize=${view.minSize}`);
+  // 任务 348：显示半径基准改为包围盒对角线比例（0.004~0.022×diag），不再用绝对 mm 地板/minSize
+  check('marker 半径 ≥ 对角线×0.004（可见下限）', view.diag ? allR.every(rr => rr >= view.diag * 0.004 - 0.01) : allR.every(rr => rr >= 0), `r=[${allR.join(',')}] diag=${view.diag}`);
+  check('marker 半径 ≤ 对角线×0.022（不遮零件）', view.diag ? allR.every(rr => rr <= view.diag * 0.022 + 0.01) : true, `r=[${allR.join(',')}] diag=${view.diag}`);
   // 半径体现热结尺度差异（区域等效半径驱动，非全等球）；V2 区域体积相近时全部封顶
   // maxR 属正常（V2 区域尺度确实相近），只对 V3 生产路径要求尺度差异
   check('marker 半径有尺度差异（V3）', USE_V2 ? true : new Set(allR.map(rr => +rr.toFixed(1))).size >= 2, `r=[${allR.join(',')}]`);

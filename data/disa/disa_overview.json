@@ -34,5 +34,7 @@
     "book": "DISA砂造型系统应用手册（脱敏）",
     "chapter": "1.1 高密度湿砂造型 / 5.1 过程"
   },
-  "confidence": "high"
+  "confidence": "high",
+  "sourceRefs": [{"sourceId": "SRC-ENT-DISA", "chapter": "1.1 高密度湿砂造型 / 5.1 过程", "status": "SOURCE_REGISTERED", "note": "仅登记来源与章节；页码未回原图确认，未填写。"}],
+  "evidenceStatus": ["SOURCE_REGISTERED"]
 }

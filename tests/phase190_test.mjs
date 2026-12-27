@@ -65,7 +65,9 @@ export const tests = [
     name: '190-B-3 中英文名称同步：经典名称清理、新 key 有英文',
     fn: () => {
       const dc = read('js/views/designCenter.js');
-      assert(dc.includes('结果页 → 浇注系统设计') && !dc.includes('经典浇注系统'), '设计中心提示名称同步');
+      /* V2.3.0（332.txt C1）：新增计算模式选项文案「经典浇注系统（默认）」为用户指定；
+         旧「③ 经典浇注系统设计」section 名称清理的断言收窄为不含「经典浇注系统设计」。 */
+      assert(dc.includes('结果页 → 浇注系统设计') && !dc.includes('经典浇注系统设计'), '设计中心提示名称同步');
       const gv = read('js/views/gatingView.js');
       assert(gv.includes('内浇道数量（整模合计）'), '独立浇注计算器同口径标签同步');
       assert(gv.includes('内浇道数量为整套浇注系统中所有铸件的内浇道数量合计。'), '独立浇注计算器同口径说明同步');

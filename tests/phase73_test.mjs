@@ -16,13 +16,13 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
 export const tests = [
   {
-    name: '73-T1 版本元数据唯一来源 = 关于弹窗/报告/侧栏（V2.1.0 正式版）',
+    name: '73-T1 版本元数据唯一来源 = 关于弹窗/报告/侧栏',
     fn: () => {
       assert(/^\d+\.\d+\.\d+$/.test(VERSION), `version.js 语义化版本（实际 ${VERSION}）`);
       assert(VERSION_LABEL === 'v' + VERSION, 'VERSION_LABEL = v + VERSION');
       const html = read('index.html');
       assert(html.includes(`id="appVersion"`), '侧栏版本节点存在');
-      // V2.1.0 正式版：侧栏、关于弹窗、报告全部使用 version.js 单一来源。
+      // 侧栏、关于弹窗、报告全部使用 version.js 单一来源（V2.3.0 起；测试不写死版本号）。
       assert(html.includes(`<b id="appVersion">${VERSION_LABEL}</b>`), `侧栏显示 ${VERSION_LABEL}`);
       assert(html.includes(`<b>版本：</b>${VERSION_LABEL} `), `关于弹窗静态版本 = ${VERSION_LABEL}`);
       // 关于弹窗正文由词条表提供（applyDom 会整体替换 innerHTML）→ 词条表必须同步
@@ -41,7 +41,9 @@ export const tests = [
     fn: () => {
       const pkg = JSON.parse(read('package.json'));
       assert(pkg.version === VERSION, `package.json ${pkg.version} = ${VERSION}`);
-      const manifest = read('dist/apk/project/AndroidManifest.xml');
+      // V2.3.0（任务359）：改读入库的 android/AndroidManifest.xml（dist/apk 被 gitignore，干净克隆不再失败）；
+      // 本地 APK 构建仍可用 dist/apk/project/ 下的同名清单（保持同版本）。
+      const manifest = read('android/AndroidManifest.xml');
       assert(manifest.includes(`android:versionName="${VERSION}"`), `AndroidManifest versionName = ${VERSION}`);
       assert(!/android:versionName="0\./.test(manifest), 'AndroidManifest 不再是 0.x');
       const bat = read('build_exe.bat');

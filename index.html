@@ -52,6 +52,8 @@
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
         <span data-i18n="nav.knowledge">知识库</span>
       </button>
+      <!-- 318-I：工程案例不再占左侧一级导航；入口改为「计算工具 → 方法与缺陷诊断 → 案例参考」
+           （路由 #/cases 与 #/cases/<id> 保留，旧链接仍可用）。 -->
       <button class="nav-item" data-view="designCenter" data-i18n-title="nav.designCenterTitle" title="铸造工艺设计中心：导入 STL → 自动分析 → 工艺计算">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
         <span data-i18n="nav.designCenter">工艺设计中心</span>
@@ -68,7 +70,7 @@
       </button>
     </nav>
     <div class="sidebar-foot">
-      <div class="version"><b id="appVersion">v2.1.0</b><span data-i18n="app.versionSuffix"> · 完全离线 · 数据本地</span></div>
+      <div class="version"><b id="appVersion">v2.3.0</b><span data-i18n="app.versionSuffix"> · 完全离线 · 数据本地</span></div>
       <div class="sf-about">
         <div class="sf-group sf-links">
           <div class="sf-group-title" data-i18n="app.group.product">产品与下载</div>
@@ -123,9 +125,8 @@
         <button class="btn btn-ghost icon-btn" id="devLockBtn" data-i18n-title="dev.lockTitle" title="退出开发者模式" data-i18n-aria="dev.lockTitle" aria-label="退出开发者模式" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="17" height="17"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><circle cx="12" cy="16" r="1.3" fill="currentColor" stroke="none"/></svg>
         </button>
-        <button class="btn btn-ghost" id="btnGuide" data-i18n-title="topbar.guideTitle" title="使用指南" data-i18n="topbar.guide">使用指南</button>
-        <button class="btn btn-ghost" id="btnAbout" data-i18n-title="topbar.aboutTitle" title="关于与许可" data-i18n="topbar.about">关于</button>
-        <button class="btn btn-ghost" id="btnSource" data-i18n-title="topbar.feedbackTitle" title="查看源码 / 反馈" data-i18n="topbar.feedback">反馈</button>
+        <button class="btn btn-ghost" id="btnGuide" data-i18n-title="topbar.guideTitle" title="使用说明" data-i18n="topbar.guide">使用说明</button>
+        <button class="btn btn-ghost" id="btnAbout" data-i18n-title="topbar.aboutTitle" title="关于、许可与反馈" data-i18n="topbar.about">关于</button>
       </div>
     </header>
 
@@ -144,43 +145,59 @@
 
 </div>
 
-<!-- ===== 反馈弹窗 ===== -->
-<div class="modal-overlay" id="feedbackModal" hidden>
-  <div class="modal" style="max-width:500px">
-    <button class="modal-close" data-close-modal data-i18n-aria="common.close" aria-label="关闭">✕</button>
-    <div class="modal-head"><div class="modal-title" data-i18n="feedback.title">💬 反馈与建议</div></div>
-    <div class="donate-heart" data-i18n-html="feedback.body">
-      <p>👋 你好，谢谢你在使用 <b>Casting Toolbox</b>。这个工具箱完全开源、永久免费。</p>
-      <p>如果你发现 bug、数据错误，或希望新增功能，欢迎通过以下任一方式反馈：</p>
-      <p><b>GitHub Issues：</b><a href="https://github.com/thezhazhe/CastingToolbox/issues" target="_blank" rel="noopener noreferrer">github.com/thezhazhe/CastingToolbox/issues</a><br>
-         <b>邮箱：</b><a href="mailto:320451242@QQ.COM">320451242@QQ.COM</a></p>
-      <p>请尽量附上：使用的工具或页面 / 输入了什么 / 期望得到什么 / 实际得到什么；有截图、报错文本或可复现步骤更好。请勿上传含保密信息的模型或数据，除非已获授权。</p>
-      <p>本工具不会自动上传模型、计算结果或本地文件；反馈只通过你手动选择的 GitHub 或邮箱发送。</p>
-      <p>每一条反馈我都会认真看。再次谢谢你，愿咱们的铸造行业越走越亮 🌟</p>
-    </div>
-  </div>
-</div>
-
-<!-- ===== 关于 / 许可弹窗 ===== -->
+<!-- ===== 关于 / 许可 / 反馈整合弹窗（原「反馈」独立入口已合并到此窗口） ===== -->
 <div class="modal-overlay" id="aboutModal" hidden>
-  <div class="modal" style="max-width:560px">
+  <div class="modal about-modal" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
     <button class="modal-close" data-close-about data-i18n-aria="common.close" aria-label="关闭">✕</button>
-    <div class="modal-head"><div class="modal-title" data-i18n="about.title">📄 关于 Casting Toolbox</div></div>
-    <div class="donate-heart" style="font-size:.86rem;line-height:1.8" data-i18n-html="about.body">
-      <p>🧑‍💻 <b>作者：</b>感谢每一天的生活<br>
-         📮 <b>联系：</b>320451242@QQ.COM · THEZHAZHE@gmail.com<br>
-         🏷️ <b>版本：</b>v2.1.0 · 完全离线 · 数据全部在本地，不上传任何服务器</p>
-      <p><b>Casting Toolbox</b> 是完全开源、免费的轻量化铸造工程辅助工具，面向铸造工艺设计和现场工程计算。它位于 Excel 和专业铸造仿真软件之间：提供日常计算、STL 几何辅助分析和可追溯的工程参考，不替代 CAE 或完整工艺设计。</p>
-      <p><b>主要功能：</b>15 个计算器（浇注系统、冒口、冷铁、开箱、收缩、加工余量、公差、结构工艺性、配料、出品率等）；工艺设计中心（STL → 几何/热结 → 冒口/浇注 → 结果）；172 条带出处与可信度标记的知识卡。</p>
-      <p><b>使用边界：</b>结果是工程辅助参考；不同功能适用条件不同。材料、铸型、浇注、孕育、设备和生产数据仍需工程师确认，投产前请做首件/试浇验证。</p>
-      <p><b>项目与许可：</b><a href="https://github.com/thezhazhe/CastingToolbox" target="_blank" rel="noopener noreferrer">GitHub 项目</a> · <a href="https://github.com/thezhazhe/CastingToolbox/releases" target="_blank" rel="noopener noreferrer">Releases</a> · <b>MIT 许可</b>（见 LICENSE）。使用、修改、分发请保留版权与作者署名；作者请求：禁止将本工具或其修改版直接打包进商业收费产品转售牟利。工厂/个人内部生产使用允许。</p>
-      <p><b>反馈：</b><a href="https://github.com/thezhazhe/CastingToolbox/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a> · 320451242@QQ.COM</p>
-      <p>⚠️ <b>免责声明：</b>本工具按“现状”提供；作者不对其正确性或任何使用后果承担责任。推荐结果请结合本厂工艺复核。</p>
+    <div class="modal-head"><div class="modal-title" id="aboutTitle" data-i18n="about.title">📄 关于 Casting Toolbox</div></div>
+    <div class="about-body" data-i18n-html="about.body">
+      <div class="about-sec">
+        <p>🧑‍💻 <b>作者：</b>感谢每一天的生活<br>
+           📮 <b>联系：</b>320451242@QQ.COM · THEZHAZHE@gmail.com<br>
+           💬 <b>社区：</b>QQ 交流群 1106396422 · 微信公众号「铸造工具箱」<br>
+           🏷️ <b>版本：</b>v2.3.0 · 完全离线 · 数据全部在本地，不上传任何服务器</p>
+        <p><button type="button" class="about-feedback-jump" data-about-feedback-jump>💬 反馈与建议 →</button></p>
+      </div>
+      <div class="about-sec">
+        <h4>🧭 软件定位</h4>
+        <p><b>Casting Toolbox</b> 是完全开源、免费的轻量化铸造工程辅助工具，面向铸造工艺设计和现场工程计算。它位于 Excel 和专业铸造仿真软件之间：提供日常计算、STL 几何辅助分析和可追溯的工程参考；不是完整的铸造凝固过程数值模拟软件，不替代 CAE 或完整工艺设计。</p>
+      </div>
+      <div class="about-sec">
+        <h4>🧰 主要功能与使用边界</h4>
+        <p><b>主要功能：</b>15 个计算器（浇注系统、冒口、冷铁、开箱、收缩、加工余量、公差、结构工艺性、配料、出品率等）；工艺设计中心（STL/STEP 导入 → 几何/热结 → 冒口/浇注 → 结果）；可选 STEP/STP 本地转换（occt-wasm）；工程案例参考；180 张带出处与可信度标记的知识卡。</p>
+        <p><b>使用边界：</b>结果是工程辅助参考；不同功能适用条件不同。材料、铸型、浇注、孕育、设备和生产数据仍需工程师确认，投产前请做首件/试浇验证。</p>
+      </div>
+      <div class="about-sec">
+        <h4>📜 项目与许可</h4>
+        <p><b>项目与许可：</b><a href="https://github.com/thezhazhe/CastingToolbox" target="_blank" rel="noopener noreferrer">GitHub 项目</a> · <a href="https://github.com/thezhazhe/CastingToolbox/releases" target="_blank" rel="noopener noreferrer">Releases</a> · <b>MIT 许可</b>（见 LICENSE）。MIT 许可允许使用、复制、修改、合并、发布、分发、再许可及销售；分发时须保留版权声明与本许可声明（禁止删除或篡改版权与作者署名）。无额外限制。</p>
+        <p><b>第三方组件：</b>可选的 STEP/STP 导入使用 occt-wasm 5.24.1、Open CASCADE Technology（LGPL-2.1 WITH OCCT-exception-1.0）和 RapidJSON；准确版本、源码位置和许可证文本见 <a href="third-party-notices.html" target="_blank" rel="noopener noreferrer">第三方开源组件与许可</a>。项目自身代码采用 MIT 许可。</p>
+      <details class="about-occt" id="aboutOcct">
+        <summary>Open CASCADE Technology（OCCT）许可与源码</summary>
+        <p><b>OCCT：</b>本软件的可选 STEP/STP 本地转换使用 <b>Open CASCADE Technology（OCCT）8.0</b>（经 occt-wasm 5.24.1 编译为 WebAssembly；源码提交 <code>a9620f61e167ebaef90a15d61d25ebe00a6a8720</code>）。OCCT 依据 <b>GNU LGPL 2.1</b> 与 <b>Open CASCADE Exception 1.0</b>（LGPL-2.1-only WITH OCCT-exception-1.0）提供；版权声明：Copyright (c) OPEN CASCADE SAS（源码文件头部版权年份因文件而异，例如 Copyright (c) 1999-2014 / 2025 / 2026 OPEN CASCADE SAS，详见随附源码）（以源码文件头与随附许可证原文为准）。本软件使用 OCCT 提供的功能；你依据 OCCT 许可证享有的权利，不因本软件自身采用 MIT 许可而改变。</p>
+        <p><b>许可证原文：</b><a href="vendor/occt-wasm/LICENSE_LGPL_21.txt" target="_blank" rel="noopener noreferrer">LGPL 2.1 全文</a> · <a href="vendor/occt-wasm/OCCT_LGPL_EXCEPTION.txt" target="_blank" rel="noopener noreferrer">OCCT Exception 1.0</a> · <a href="vendor/occt-wasm/SOURCE.txt" target="_blank" rel="noopener noreferrer">上游构建来源记录</a></p>
+        <p><b>对应源码：</b><a href="third_party/occt/README.md" target="_blank" rel="noopener noreferrer">OCCT 对应源码归档（SHA-256 与获取方式）</a> · <a href="third_party/occt-wasm/README.md" target="_blank" rel="noopener noreferrer">occt-wasm 5.24.1 源码归档</a></p>
+        <p><b>构建与替换：</b><a href="docs/THIRD_PARTY/OCCT_WASM_BUILD.md" target="_blank" rel="noopener noreferrer">从源码构建 OCCT / occt-wasm WASM</a> · <a href="docs/THIRD_PARTY/OCCT_WASM_REPLACE.md" target="_blank" rel="noopener noreferrer">替换为自行构建的 OCCT WASM</a> · <a href="third-party-notices.html" target="_blank" rel="noopener noreferrer">全部第三方组件与许可证</a></p>
+        <p class="about-occt-note">以上为来源与许可信息记录，不构成法律意见。</p>
+      </details>
+      </div>
+      <div class="about-sec about-feedback" id="aboutFeedback" data-about-feedback>
+        <h4>💬 反馈与建议</h4>
+        <p>👋 你好，谢谢你在使用 <b>Casting Toolbox</b>。这个工具箱完全开源、永久免费。</p>
+        <p>如果你发现 bug、数据错误，或希望新增功能，欢迎通过以下任一方式反馈：</p>
+        <p><b>GitHub Issues：</b><a href="https://github.com/thezhazhe/CastingToolbox/issues" target="_blank" rel="noopener noreferrer">github.com/thezhazhe/CastingToolbox/issues</a><br>
+           <b>邮箱：</b><a href="mailto:320451242@QQ.COM">320451242@QQ.COM</a> · <a href="mailto:THEZHAZHE@gmail.com">THEZHAZHE@gmail.com</a></p>
+        <p>请尽量附上：使用的工具或页面 / 输入了什么 / 期望得到什么 / 实际得到什么；有截图、报错文本或可复现步骤更好。请勿上传含保密信息的模型或数据，除非已获授权。</p>
+        <p>本工具不会自动上传模型、计算结果或本地文件；反馈只通过你手动选择的 GitHub 或邮箱发送。</p>
+        <p>每一条反馈我都会认真看。再次谢谢你，愿咱们的铸造行业越走越亮 🌟</p>
+      </div>
+      <div class="about-sec">
+        <p>⚠️ <b>免责声明：</b>本工具按“现状”提供；作者不对其正确性或任何使用后果承担责任。推荐结果请结合本厂工艺复核。</p>
+      </div>
     </div>
   </div>
 </div>
 
-<!-- ===== 使用指南（情境弹窗，内容由 js/views/guide.js 渲染） ===== -->
+<!-- ===== 使用说明（独立情境弹窗，内容由 js/views/guide.js 渲染） ===== -->
 <div class="modal-overlay" id="guideModal" hidden>
   <div class="modal guide-modal" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
     <div id="guideRoot"></div>

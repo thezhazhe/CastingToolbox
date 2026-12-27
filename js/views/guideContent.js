@@ -4,7 +4,10 @@
 // 正文按 zh / en 成对维护；guide.js 只负责渲染，不参与计算。
 // ============================================================
 
+import { GUIDE_CORE_TOPICS } from './guideCoreContent.js';
+
 export const GUIDE_GROUPS = [
+  { id: 'guide', title: { zh: '使用说明 · 原理与判读', en: 'User guide · principles & reading results' } },
   { id: 'start', title: { zh: '开始使用', en: 'Getting started' } },
   { id: 'pouring', title: { zh: '浇注系统', en: 'Pouring system' } },
   { id: 'feed', title: { zh: '补缩与凝固', en: 'Feeding & solidification' } },
@@ -14,40 +17,24 @@ export const GUIDE_GROUPS = [
   { id: 'method', title: { zh: '方法与诊断', en: 'Methods & diagnosis' } },
 ];
 
-const T = (id, group, icon, zh, en) => ({ id, group, icon, zh, en });
+const T = (id, group, icon, zh, en, related = []) => ({ id, group, icon, zh, en, ...(related.length ? { related } : {}) });
 
-export const GUIDE_TOPICS = [
-  T('overview', 'start', '🧭', {
-    title: '产品总览与使用边界',
-    purpose: 'Casting Toolbox 是一个免费、开源、轻量化的铸造工程辅助工具，目标是在 Excel 和大型铸造仿真软件之间，提供日常工艺计算、几何辅助分析和可追溯的工程参考。它不是 CAE 软件，不会自动完成全套铸造工艺设计。',
-    inputs: ['本页无计算输入。', '先在左侧选择“计算工具”做单项计算，或进入“工艺设计中心”导入 STL 做流程化分析。'],
-    steps: ['需要单个公式/查表：从「计算工具」进入对应工具。', '需要分析铸件几何与热结：进入「工艺设计中心」。', '遇到缺陷：用「缺陷查找」或搜索知识库。'],
-    results: ['每个工具的输出只对应它声明的输入与假设。', '自动值、经验值和用户输入会用来源徽章区分；结果页通常会给出依据/注意事项。'],
-    notes: ['所有计算都在本地浏览器或本机运行；本阶段没有账号、云端或自动上传。', '结果是工程辅助参考，最终工艺必须结合实际生产条件、材料批次、设备和首件验证。', '不同工具可能采用不同方法，不能把多个工具的数值跨方法拼成一套未经验证的“标准答案”。'],
-  }, {
-    title: 'Overview and scope',
-    purpose: 'Casting Toolbox is a free, open-source, lightweight casting-engineering aid. It sits between spreadsheets and full casting simulation: everyday calculations, geometry-assisted analysis and traceable engineering references. It is not a CAE package and does not automatically complete a whole process design.',
-    inputs: ['No calculation input on this page.', 'Choose “Calculators” for a single calculation, or open “Process Design Center” to import an STL and follow the workflow.'],
-    steps: ['For a single formula or lookup, open the matching calculator.', 'For geometry and hotspot analysis, open the Process Design Center.', 'For a defect, use Defect Finder or the knowledge search.'],
-    results: ['Each tool reports results for the inputs and assumptions it actually uses.', 'Automatic values, empirical values and user inputs are marked with source badges; the result area usually points to its basis and cautions.'],
-    notes: ['Calculations run locally in the browser or on this machine; this release has no account, cloud storage or automatic upload.', 'Results are engineering aids. Final decisions require production conditions, material batches, equipment and first-article validation.', 'Different tools may use different methods; do not combine their numbers into an unverified “standard answer”.'],
-  }),
-
+const TOOL_TOPICS = [
   T('designCenter', 'start', '◎', {
     title: '工艺设计中心：完整流程',
-    purpose: '把 STL 铸件从几何分析、热结识别、冒口设计、浇注系统到结果保存串成一条可追踪的流程。它帮助工程师快速得到起步方案和需要复核的点，不替代工艺员的最终判断。',
-    inputs: ['一个铸件 STL（二进制或 ASCII；本地解析）。', '材料大类、模型单位、毛坯重量等分析条件。', '按实际工艺补充/确认冒口形状、H/D、浇注位置、RH、比例、型腔数等参数。'],
-    steps: ['导入 STL：拖入或选择文件；查看三角面、包围尺寸和网格校验提示。', '查看模型与几何：主体壁厚、最大壁厚、体积、重量、模型状态。', '确认分析条件：材料大类、单位、毛坯重量；材料不能由 STL 自动识别，必须选择。', '检查热结：查看热点数量、最大热结 Mc、来源和采样提示；需要时在冒口设计里勾选/修改热结 Mc。', '冒口设计：选择形状和 H/D，查看推荐尺寸、实际模数、可补缩量和校核；旧整件体积字段只作诊断参考。', '浇注系统：填写/确认浇注位置、Ho、ph、RH、比例和生产条件，查看浇注时间、阻流面积、浇道尺寸、速度与排气。', '查看结果：在结果页检查各模块的状态、来源和注意事项；参数改动后结果会标记为过期，需要重新分析。', '保存与复用：保存只写参数，不自动分析；需要更新结果时点顶部「分析并查看结果」。'],
-    results: ['热结：V3 检出的局部模数峰值 Mc、位置、区域体积和置信度；没有可靠结果时会明确阻断，不猜默认 Mc。', '冒口：当前推荐尺寸由目标模数 Mr=1.2×Mc 反求；旧整件体积校核保留为内部诊断，不参与尺寸。', '浇注：Dietert 浇注时间、奥赞阻流面积、直/横/内浇道尺寸、速度/排气校核；均为工程方法结果。', '结果页会保留参数来源、未保存/过期状态和失败原因；几何与自动值可重新分析。'],
-    notes: ['设计中心当前不自动完成全部结构工艺性判断，也不自动决定“是否免冒口”；可配合独立的结构工艺性、冷铁、开箱等计算器。', '热结分析基于体素/距离场采样；薄壁、复杂结构或大模型可能欠采样，界面会显示提示，必须阅读。', '热结位置通常是区域代表点，不等于峰值点；需要人工核对热节壁厚和补缩条件。', 'STL 分析只给几何，不给材料、浇注系统、铸型刚性、孕育或生产缺陷；这些必须由工程师补充。', '本阶段没有自动上传、账号或云端存储；模型和参数保留在本机。'],
+    purpose: '把 STL/STEP 铸件从几何分析、热结识别、冒口设计、浇注系统到结果保存串成一条可追踪的流程。它帮助工程师快速得到起步方案和需要复核的点，不替代工艺员的最终判断；完整的上手步骤与原理见 B–H 章。',
+    inputs: ['一个铸件 STL（Binary/ASCII，本地解析）或 STEP/STP（本地转换）。', '材料大类、模型单位、毛坯重量等分析条件。', '按实际工艺补充/确认冒口形状、H/D、浇注位置、RH、比例、型腔数等参数；可选补缩区体积 Vc。'],
+    steps: ['导入模型：拖入或选择 STL/STEP 文件；查看三角面、包围尺寸和网格校验提示；确认导入的是铸件本体。', '查看模型与几何：主体壁厚、最大壁厚、体积、重量、模型状态与采样提示。', '确认分析条件：材料大类、单位、毛坯重量；材料不能由 STL 自动识别，必须选择。', '检查热结：查看热点数量、最大热结 Mc、代表位置、区域体积、置信度与采样提示；需要时在冒口设计里勾选/修改热结 Mc。', '冒口设计：选择形状和 H/D，查看推荐尺寸、实际模数、可补缩量、冒口颈与校核；可选填逐热节 Vc 做 η·Vr≥ε·(Vc+Vr) 体积校核（不改尺寸）。', '浇注系统：选择经典或 Campbell 模式，填写/确认浇注位置、Ho、ph、RH、比例、过滤网和生产条件，查看浇注时间、阻流面积、浇道尺寸、速度与排气。', '查看结果：在结果页检查各模块的状态、来源、材料提示和注意事项；参数改动后结果会标记为过期，需要重新分析。', '保存与复用：保存只写参数，不自动分析；需要更新结果时点顶部「分析并查看结果」。'],
+    results: ['热结：V3 几何模数场检出的局部热节 Mc、位置、区域体积和置信度；G1 均匀壁厚平台过滤只删除经验性几何平台峰（audit 可追溯）；没有可靠结果时会明确阻断，不猜默认 Mc。', '冒口：当前推荐尺寸由目标模数 Mr=1.2×Mc 反求；旧整件体积校核（volOk）仅内部诊断；Vc 体积校核独立附加、不改尺寸。', '浇注：经典模式按材料经验浇注时间、奥赞阻流面积、比例分配与企业规则输出尺寸/速度/排气；Campbell 模式为简化 Campbell-inspired 速算；两模式独立不可混拼。', '结果页会保留参数来源、未保存/过期状态、失败原因与限制提示；几何与自动值可重新分析。'],
+    notes: ['设计中心当前不自动完成全部结构工艺性判断，也不自动决定“是否免冒口”；可配合独立的结构工艺性、冷铁、开箱等计算器。', '关于 STL 热节分析结果：本软件通过三维模型分析热节位置和模数，为铸造工艺设计提供参考。模型几何结构、网格质量和采样分辨率等因素，都可能影响分析结果（热节分析基于体素/距离场采样；薄壁、复杂结构或大模型可能欠采样，界面会显示提示，必须阅读）。对于结构复杂或采样条件不足的模型，热节位置和模数可能存在一定偏差。', '目前软件尚不能保证所有复杂铸件的分析结果都具有相同的准确度，也不能提供统一的误差范围。建议结合实际工艺经验进行判断；对于重要或不确定的结果，可通过专业凝固仿真或实际生产验证进一步确认。', '热结位置通常是区域代表点，不等于峰值点；regionVolume 是“0.8×峰值连通域”的几何体积，不是补缩区体积 Vc；需要人工核对热节壁厚和补缩条件。', 'STL/STEP 分析只给几何，不给材料、浇注系统、铸型刚性、孕育或生产缺陷；这些必须由工程师补充。', '本阶段没有自动上传、账号或云端存储；模型和参数保留在本机。'],
   }, {
     title: 'Process Design Center: complete workflow',
-    purpose: 'Links an STL casting from geometry analysis and hotspot detection through riser and gating design to saved results, with traceable sources. It gives a starting point and items to review; it does not replace the process engineer.',
-    inputs: ['One casting STL (binary or ASCII; parsed locally).', 'Material family, model unit and blank weight (analysis conditions).', 'Confirm/supply riser shape, H/D, pouring position, RH, ratio and cavity count as required by the actual process.'],
-    steps: ['Import STL: drag or choose a file; check triangle count, envelope and mesh validation messages.', 'Review the model and geometry: body wall, maximum wall, volume, weight and model status.', 'Confirm analysis conditions: material family, unit and blank weight. The material cannot be inferred from STL and must be selected.', 'Review hotspots: count, maximum hotspot Mc, source and sampling warning. Select/edit hotspot Mc in riser design when needed.', 'Riser design: choose shape and H/D; review recommended size, actual modulus, available feed volume and checks. The old whole-casting volume field is diagnostic only.', 'Gating: confirm pouring position, Ho, ph, RH, ratio and production conditions; review pouring time, choke area, runner/ingate sizes, velocity and venting.', 'Review results: check module status, sources and cautions. After parameter changes, results are marked stale and must be re-analysed.', 'Save and reuse: Save writes parameters only, not a new analysis. Use “Analyse and view results” to update.'],
-    results: ['Hotspots: V3 local peak modulus Mc, position, region volume and confidence. When no reliable result exists the automatic path is blocked rather than guessing a default Mc.', 'Riser: current recommended size is solved from the target modulus Mr = 1.2 × Mc. The old whole-casting volume check remains internal diagnostic and does not size the riser.', 'Gating: Dietert pouring time, Osann choke area, sprue/runner/ingate sizes and velocity/venting checks; engineering-method outputs.', 'The result view keeps parameter sources, unsaved/stale state and failure reasons; geometry and automatic values can be re-analysed.'],
-    notes: ['The Design Center does not automatically complete every processability decision or decide “no riser”. Use the standalone structure, chill and shakeout calculators alongside it.', 'Hotspot analysis uses voxel/distance-field sampling. Thin features, complex structures or large models may be under-sampled; read the warning.', 'A hotspot position is usually a representative region point, not the peak point. Check the local section and feeding conditions manually.', 'STL gives geometry only: not material, gating practice, mold rigidity, inoculation or production defects. The engineer must supply these.', 'This release has no automatic upload, account or cloud storage; models and parameters stay on this machine.'],
-  }),
+    purpose: 'Links an STL/STEP casting from geometry analysis and hotspot detection through riser and gating design to saved results, with traceable sources. It gives a starting point and items to review; it does not replace the process engineer. See chapters B–H for the complete workflow, principles and troubleshooting.',
+    inputs: ['One casting STL (Binary/ASCII, parsed locally) or STEP/STP (converted locally).', 'Material family, model unit and blank weight (analysis conditions).', 'Confirm/supply riser shape, H/D, pouring position, RH, ratio and cavity count as required; optional feeding-zone volume Vc.'],
+    steps: ['Import model: drag or choose an STL/STEP file; check triangle count, envelope and mesh validation messages; confirm it is the casting body.', 'Review the model and geometry: body wall, maximum wall, volume, weight, model status and sampling messages.', 'Confirm analysis conditions: material family, unit and blank weight. The material cannot be inferred from STL and must be selected.', 'Review hotspots: count, maximum hotspot Mc, representative position, region volume, confidence and sampling warning. Select/edit hotspot Mc in riser design when needed.', 'Riser design: choose shape and H/D; review recommended size, actual modulus, available feed volume, neck and checks; optional per-hotspot Vc adds the η·Vr≥ε·(Vc+Vr) volume check (does not resize).', 'Gating: choose classic or Campbell mode; confirm pouring position, Ho, ph, RH, ratio, filter and production conditions; review pouring time, choke area, runner/ingate sizes, velocity and venting.', 'Review results: check module status, sources, material tips and cautions. After parameter changes, results are marked stale and must be re-analysed.', 'Save and reuse: Save writes parameters only, not a new analysis. Use “Analyse and view results” to update.'],
+    results: ['Hotspots: V3 geometric-modulus-field hotspot Mc, position, region volume and confidence; G1 uniform-wall plateau filtering removes empirical geometric plateau peaks (traceable in audit); when no reliable result exists the automatic path is blocked rather than guessing a default Mc.', 'Riser: current recommended size is solved from the target modulus Mr = 1.2 × Mc; the legacy whole-casting volOk is internal diagnostic only; the Vc volume check is attached independently and does not resize.', 'Gating: classic mode uses material empirical pouring time, Osann choke area, ratio allocation and company rules for sizes/velocity/venting; Campbell mode is a simplified Campbell-inspired quick estimate; the two modes are independent and must not be mixed.', 'The result view keeps parameter sources, unsaved/stale state, failure reasons and limits; geometry and automatic values can be re-analysed.'],
+    notes: ['The Design Center does not automatically complete every processability decision or decide “no riser”. Use the standalone structure, chill and shakeout calculators alongside it.', 'About STL hotspot analysis results: the software analyses hotspot location and modulus from the 3D model as an aid to casting process design. Model geometry, mesh quality and sampling resolution can affect the results (hotspot analysis uses voxel/distance-field sampling; thin features, complex structures and large models may be under-sampled — read the interface warning). For complex or under-sampled models, hotspot positions and moduli may deviate.', 'The software cannot currently guarantee the same accuracy for all complex castings and does not provide a uniform error range. Use engineering judgement; verify important or uncertain results with dedicated solidification simulation or production validation.', 'A hotspot position is usually a representative region point, not the peak point; regionVolume is a geometric “0.8×peak connected domain” volume, not feeding-zone volume Vc. Check the local section and feeding conditions manually.', 'STL/STEP gives geometry only: not material, gating practice, mold rigidity, inoculation or production defects. The engineer must supply these.', 'This release has no automatic upload, account or cloud storage; models and parameters stay on this machine.'],
+  }, ['quickStart', 'hotspotPrinciples', 'riserPrinciples', 'gatingPrinciples', 'troubleshooting']),
 
   T('gating', 'pouring', '🌊', {
     title: '浇注系统设计',
@@ -62,24 +49,24 @@ export const GUIDE_TOPICS = [
     inputs: ['Material, gross weight per part, cavities per mold, product wall thickness and expected yield.', 'Pouring position (top/middle/bottom), Ho (ingate to cope surface), product height ph, RH (riser top above casting top; use 0 with no riser).', 'Gating ratio preset or custom sprue:runner:ingate; whether a filter is used.'],
     steps: ['Enter the basic parameters and actual pouring position.', 'Select a ratio preset or a custom ratio; use the system recommendation when unsure.', 'Review pouring time, choke area and component sizes; adjust Ho, ph and RH to the actual mold/flask.', 'Review velocity, venting and filter messages before deciding on engineering changes.'],
     results: ['Pouring time T, choke area A, sprue/runner/ingate sizes and mean ingate velocity.', 'Vent area/ratio, filter process conditions and the checks in the “decision and recommendations” area.'],
-    notes: ['Formulas and sources are in “Basis and notes”. Some velocity/filter data are plant experience references, not a universal standard.', 'This is a separate method from the Campbell quick calculator and the vertical molding-line calculator; do not mix their dimensions.', 'Real production also depends on the flask, pouring machine, ingate location, metal cleanliness and first-article validation.'],
-  }),
+    notes: ['Formulas and sources are in “Basis and notes”. Some velocity/filter data are plant experience references, not a universal standard.', 'The pouring time uses material-specific empirical formulas; choke area uses the Osann formula with company coefficient 71.47; fv/Hb/R7/target velocity/vent ratio are company rules. W_c (casting body mass) and G (pouring mass) are separated.', 'This is a separate method from the Campbell quick calculator and the vertical molding-line calculator; do not mix their dimensions.', 'Real production also depends on the flask, pouring machine, ingate location, metal cleanliness and first-article validation.'],
+  }, ['gatingPrinciples', 'campbellPrinciples', 'campbell_gating', 'parameters', 'troubleshooting']),
 
   T('campbell_gating', 'pouring', '🌿', {
     title: 'Campbell 浇注系统速算',
-    purpose: '快速估算内浇口面积，给出固定 1:1:4 的直浇道/横浇道参考尺寸；用于早期方案，不是完整设计器。',
-    inputs: ['材料、单件重量（不含浇冒系统）、平均壁厚、一模件数、单件物理内浇口数。', '内浇口厚度、横浇道高度可在结果区修改。'],
-    steps: ['填材料、重量、壁厚、件数、口数。', '看设计流量、总内浇口面积、设计速度和尺寸。', '按实际模具改厚度/高度，再看尺寸与速度。', '结果作为方案起点，试浇或常规计算复核。'],
-    results: ['设计流量（平均×1.95）、总内浇口面积、单口面积。', '直浇道/横浇道目标与实际尺寸；基础比例 1:1:4，实际取整比例另列。', '设计速度与限值；平均速度仅参考。'],
-    notes: ['500/1000 为工程经验规则；速度限值来源不同（项目/Campbell/算例/参考），不是统一标准。', '物理口数只分配单口面积；20%弯角补偿默认关闭。', '5mm 取整会使实际比例偏离 1:1:4；直浇道高度/锥度需按布置确定。', '不要与常规浇注系统或垂直造型线计算器结果混拼。'],
+    purpose: '基于 Campbell 思想的简化速算（工程参考）：按产品+冒口总重与浇注时间估算总内浇口目标面积 G=K×W_total/t，按 1:1:4 目标与几何规则给直/横/内浇道尺寸，并显示最终速度。不是完整原始 Campbell 方法，也不求解流场；与经典浇注系统结果不可混拼。',
+    inputs: ['材料、单件产品重量（kg）、主体/代表性壁厚（mm）、型腔数、单件物理内浇口数。', '重量方式：A 按已设计冒口实际重量（设计中心默认，需冒口结果）或 B 按产品重量占比 p。', '内浇口连接处局部壁厚（空=主体壁厚）、内浇口厚度（空=自动 max(3, 局部壁厚/2)）；直浇道形状（长条形/圆形）与手动厚度；横浇道形状（跟随/扁梯形/圆形）。'],
+    steps: ['选择材料，填写单件产品重量、主体壁厚、型腔数、内浇口数。', '选择重量方式（A 确认冒口结果；B 确认产品占比）与局部壁厚、内浇口厚度、直/横浇道形状。', '查看 W_product/W_total、t、mdot、G_target、1:1:4 目标与实际面积/比例、几何尺寸与最终速度。', '按半壁厚/薄壁提示和实际工艺复核；结果作为前期方案起点，用试浇或经典计算/专业模拟复核。'],
+    results: ['重量口径：W_product、W_total、W_riser（方式A 按实际冒口重；方式B 按 p 反算），均不含直浇道/横浇道/内浇口。', 't（只用 W_product 计算）、mdot=W_total/t、K（重合金/灰铁/球铁/铸钢/铜 500，铝 1000）、G_target=K×mdot。', '目标 1:1:4（直浇道下口=横浇道=G_target/4，内浇口合计=G_target）与实际 S_act/R_act/G_actual、实际比例、几何尺寸与最终速度 v=1000×mdot/(ρ×G_actual)（仅显示，不校验/不自动放大）。'],
+    notes: ['当前实现是简化的 Campbell-inspired 工程速算，不宣称完整复现原始 Campbell 方法；K=500/1000、1:1:4、顶/底 1.20、长条形 4:1、最小厚度 5mm 等为软件/项目经验规则。', '方式A 冒口重量不可用时会明确阻断，不静默用 0 或回退方式B；方式B 产品占比 p 是产品重量占比，不是出品率。', '内浇口厚度自动 max(3, 局部壁厚/2)；超过局部壁厚一半/局部壁厚≤4mm 时给出半壁厚/薄壁例外提示；取整/手动厚度会让实际比例偏离 1:1:4。', '不要与常规（经典）浇注系统或垂直造型线计算器结果混拼。'],
   }, {
     title: 'Campbell gating quick calculator',
-    purpose: 'Quick estimate of ingate area and fixed 1:1:4 sprue/runner reference sizes for early concept work; not a full gating designer.',
-    inputs: ['Material, casting weight per part (excluding gating/risers), average wall thickness, cavities per mold, physical ingates per part.', 'Ingate thickness and runner height can be edited in the results area.'],
-    steps: ['Enter material, weight, wall thickness, cavity count and ingate count.', 'Review design flow, total ingate area, design velocity and sizes.', 'Adjust thickness/height to the actual mold and recheck sizes and velocity.', 'Use as a starting point; verify by trial pour or a conventional calculator.'],
-    results: ['Design flow (average × 1.95), total ingate area, single-gate area.', 'Sprue/runner target and actual sizes; base ratio 1:1:4, actual rounded ratio shown separately.', 'Design velocity and limit; average velocity is reference only.'],
-    notes: ['500/1000 is an empirical rule; velocity limits come from different sources (project/Campbell/example/reference), not one standard.', 'Physical gate count only splits the single-gate area; the 20% bend compensation is off by default.', '5 mm rounding makes the actual ratio differ from 1:1:4; sprue height/taper depend on layout.', 'Do not mix with conventional gating or vertical molding-line results.'],
-  }),
+    purpose: 'A simplified Campbell-inspired engineering estimate: estimates target total ingate area G=K×W_total/t from product+riser total weight and pouring time, gives sprue/runner/ingate sizes using the 1:1:4 target and geometry rules, and displays final velocity. Not the full original Campbell method, not a flow simulation, and not to be mixed with classic gating results.',
+    inputs: ['Material, product weight per part (kg), body/representative wall (mm), cavities, physical ingates per part.', 'Weight mode: A actual designed riser weight (Design Center default, requires riser result) or B product weight ratio p.', 'Local wall at ingate (blank = body wall), ingate thickness (blank = auto max(3, local wall/2)); sprue shape (slot/circle) and manual thickness; runner shape (follow/flat/circle).'],
+    steps: ['Choose material, enter product weight per part, body wall, cavities and ingate count.', 'Choose weight mode (A confirm riser result; B confirm product ratio), local wall/ingate thickness and sprue/runner shapes.', 'Review W_product/W_total, t, mdot, G_target, 1:1:4 target/actual areas and ratio, geometry and final velocity.', 'Review half-wall/thin-wall notices and actual process; use as an early starting point and verify by trial pouring or classic calculation/dedicated simulation.'],
+    results: ['Weight convention: W_product, W_total, W_riser (mode A actual riser weight; mode B back-calculated from p), excluding sprue/runner/ingates.', 't (computed from W_product only), mdot=W_total/t, K (heavy alloys/grey/ductile/steel/Cu 500, Al 1000), G_target=K×mdot.', 'Target 1:1:4 (sprue bottom = runner = G_target/4; all ingates = G_target) vs actual S_act/R_act/G_actual, actual ratio, geometry and final velocity v=1000×mdot/(ρ×G_actual) (display only; no velocity check/auto enlargement).'],
+    notes: ['Current implementation is a simplified Campbell-inspired engineering estimate, not a claim to reproduce the full original Campbell method; K=500/1000, 1:1:4, top/bottom 1.20, slotted 4:1, min thickness 5 mm etc. are software/project empirical rules.', 'Mode A blocks explicitly when riser weight is unavailable, never silently using 0 or falling back to mode B; mode B product ratio p is product weight share, not yield.', 'Ingate thickness auto = max(3, local wall/2); half-wall/thin-wall exception notices appear when thickness exceeds half local wall or local wall ≤4 mm; rounding/manual thickness makes the actual ratio differ from 1:1:4.', 'Do not mix with conventional (classic) gating or vertical molding-line calculator results.'],
+  }, ['campbellPrinciples', 'gating', 'parameters', 'troubleshooting']),
 
   T('vertical_gating', 'pouring', '🏭', {
     title: '垂直造型线小件浇注系统',
@@ -103,15 +90,15 @@ export const GUIDE_TOPICS = [
     inputs: ['材质、铸件重量（旧整件体积校核的诊断输入）。', '热节模数 Mc：直接输入、热节圆直径 d/2、板状壁厚 t/2，或热节 V/A。', '冒口形状、H/D（发热/保温为视图层经验估算）；补缩效率按形状的当前算法系数。'],
     steps: ['先确认 Mc 的来源和单位（mm）。', '选择与实际工艺一致的形状和 H/D；球形没有独立 H/D。', '查看推荐 D/H、Mr_target/Mr_act、Vr、effV、冒口颈和校核。', '需要时查看“计算依据”和旧整件体积参考，但不要把诊断字段当作尺寸约束。'],
     results: ['推荐冒口 D/H（或球径）、Mr_target=1.2Mc、实际模数、Vr、effV、d_neck。', '模数是否达标、旧整件体积参考、形状和效率依据。'],
-    notes: ['当前尺寸由 Mr=1.2Mc 反求；旧整件体积校核不参与尺寸。', '1.2 是模数设计比例，不是通用工程常数；结果需结合热节位置、补缩通道、铸型、压力和材料工艺复核。', '灰铁的石墨化膨胀等提示只作知识提醒，不自动取消冒口。'],
+    notes: ['当前尺寸由 Mr=1.2Mc 反求；旧整件体积校核（volOk）不参与尺寸。设计中心可选填逐热节 Vc，按 η·Vr≥ε·(Vc+Vr) 做独立体积校核（不改变尺寸）；Vc 是用户填写的补缩负责区体积，不是 regionVolume，也不自动识别。', '1.2 是模数设计比例（暂定设计规则），不是通用工程常数；结果需结合热节位置、补缩通道、铸型、压力和材料工艺复核。体积校核通过仅表示输入 Vc 下容量满足，不代表实际补缩成功。', '发热/保温冒口为经验估算（V1=0.4×V0），不套用普通目标模数判定与补缩效率表；灰铁石墨化膨胀、球铁小件研究案例只作知识提醒，不自动取消冒口。'],
   }, {
     title: 'Riser design',
     purpose: 'Uses hotspot modulus Mc and riser shape to give riser dimensions, actual modulus, available feed volume, neck size and checks. A modulus-method starting tool, not an automatic feeding expert system.',
     inputs: ['Material and casting weight (diagnostic input for the old whole-casting volume check).', 'Hotspot modulus Mc: direct input, hot-spot diameter d/2, plate wall t/2, or hot-spot V/A.', 'Riser shape, H/D (insulated is a view-level empirical estimate); efficiency uses the current shape-based algorithm coefficient.'],
     steps: ['Confirm the source and unit of Mc (mm).', 'Select the shape and H/D that match the actual process; a sphere has no independent H/D.', 'Review recommended D/H (or sphere diameter), Mr_target/Mr_act, Vr, effV, neck and checks.', 'Read the basis and old whole-casting volume reference, but do not treat diagnostic fields as sizing constraints.'],
     results: ['Recommended riser D/H (or sphere diameter), Mr_target = 1.2 Mc, actual modulus, Vr, effV and d_neck.', 'Modulus pass/fail, old whole-casting volume reference and the shape/efficiency basis.'],
-    notes: ['Current size is solved from Mr = 1.2 Mc; the old whole-casting volume check does not size the riser.', '1.2 is a modulus design ratio, not a universal engineering constant. Review hotspot location, feeding path, mold, pressure and material process.', 'Graphitisation notes for grey iron are knowledge reminders only; they never remove a riser automatically.'],
-  }),
+    notes: ['Current size is solved from Mr = 1.2 Mc; the legacy whole-casting volume check (volOk) does not size the riser. Design Center optionally accepts per-hotspot Vc for the independent η·Vr≥ε·(Vc+Vr) volume check (does not resize); Vc is the user-entered responsible feeding-region volume, not regionVolume and not automatically identified.', '1.2 is a modulus design ratio (provisional design rule), not a universal engineering constant. Review hotspot location, feeding path, mold, pressure and material process. A volume-check pass only means capacity is sufficient for the entered Vc, not successful feeding.', 'Insulated/exothermic risers are an empirical estimate (V1=0.4×V0), not using the normal target-modulus check or efficiency table; grey-iron graphitisation and ductile small-part research-case notices are knowledge reminders only and never remove a riser automatically.'],
+  }, ['riserPrinciples', 'designCenter', 'parameters', 'troubleshooting']),
 
   T('shrinkage', 'dim', '📏', {
     title: '线收缩率',
@@ -135,14 +122,14 @@ export const GUIDE_TOPICS = [
     inputs: ['铸造方法、材质、铸件最大轮廓尺寸（最终加工后，mm）。'],
     steps: ['选择实际铸造方法和材质。', '填写最终最大轮廓尺寸。', '查看推荐 RMAG 等级、余量范围与顶面/底面提示。'],
     results: ['推荐 RMAG 等级与单侧余量范围（mm）；顶面/底面分级提示。', '等级只是推荐区间，实际余量还需结合加工面、找正和变形。'],
-    notes: ['依据 GB/T 42124.3-2025 的余量体系；不要把等级当成加工标准或唯一余量。', '大件、变形敏感件和关键加工面应结合工艺/首件调整。'],
+    notes: ['依据 GB/T 42124.3-2025 的余量体系（代码注释说明数值与 GB/T 6414-2017 一致并对照 ISO 8062-3:2023 Table 7 交叉核验；标准官方全文未逐字核对，正式判定以标准原文为准）；不要把等级当成加工标准或唯一余量。', '大件、变形敏感件和关键加工面应结合工艺/首件调整。'],
   }, {
     title: 'Machining allowance',
     purpose: 'Looks up a recommended RMAG grade and single-side machining allowance from casting method, material and final maximum contour, with top/bottom face notes.',
     inputs: ['Casting method, material and final maximum contour after machining (mm).'],
     steps: ['Choose the actual casting method and material.', 'Enter the final maximum contour.', 'Review the RMAG grade, allowance range and top/bottom face notes.'],
     results: ['Recommended RMAG grade and single-side allowance range (mm); top/bottom face grading.', 'The grade is a recommendation; actual allowance also depends on the machined face, setup and distortion.'],
-    notes: ['Based on the GB/T 42124.3-2025 allowance system; a grade is not a machining standard or a universal allowance.', 'Large, distortion-sensitive or critical faces require process/first-article adjustment.'],
+    notes: ['Based on the GB/T 42124.3-2025 allowance system (code comments state values agree with GB/T 6414-2017 and were cross-checked against ISO 8062-3:2023 Table 7; the official standard text was not word-by-word verified — formal decisions follow the standard itself); a grade is not a machining standard or a universal allowance.', 'Large, distortion-sensitive or critical faces require process/first-article adjustment.'],
   }),
 
   T('yield', 'melt', '📊', {
@@ -290,4 +277,5 @@ export const GUIDE_TOPICS = [
   }),
 ];
 
+export const GUIDE_TOPICS = [...GUIDE_CORE_TOPICS, ...TOOL_TOPICS];
 export const GUIDE_BY_ID = Object.fromEntries(GUIDE_TOPICS.map(t => [t.id, t]));

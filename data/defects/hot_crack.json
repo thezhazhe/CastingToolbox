@@ -58,5 +58,7 @@
     "chapter": "Rule 6/9 · 热裂纹缺陷"
   },
   "confidence": "high",
-  "reliability": "A"
+  "reliability": "A",
+  "sourceRefs": [{"sourceId": "SRC-BOOK-CCH", "chapter": "Rule 6/9", "status": "SOURCE_REGISTERED", "note": "仅登记来源与章节；页码未回原图确认，未填写。"}, {"sourceId": "SRC-BOOK-AFS", "chapter": "CH11 Hot Tears", "status": "SOURCE_REGISTERED", "note": "仅登记来源与章节；页码未回原图确认，未填写。"}],
+  "evidenceStatus": ["SOURCE_REGISTERED"]
 }

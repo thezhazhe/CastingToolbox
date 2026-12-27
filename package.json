@@ -1,6 +1,6 @@
 {
   "name": "casting-toolbox",
-  "version": "2.1.0",
+  "version": "2.3.0",
   "description": "Casting Toolbox 开源铸造工具箱：计算工具 + 知识库 + 工艺向导，完全离线、本地数据。",
   "main": "serve.js",
   "type": "module",
@@ -11,8 +11,20 @@
     "test:browser": "node scripts/browser_test.mjs",
     "validate": "node scripts/validate_data.mjs",
     "qa": "node scripts/qa_static.mjs && node scripts/qa_sweep.mjs",
-    "screenshot": "node scripts/screenshot.mjs"
+    "screenshot": "node scripts/screenshot.mjs",
+    "audit:release": "node tools/audit_release.mjs"
   },
-  "keywords": ["foundry", "casting", "riser", "gating", "铸造", "工具箱"],
-  "license": "MIT"
+  "keywords": [
+    "foundry",
+    "casting",
+    "riser",
+    "gating",
+    "铸造",
+    "工具箱"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "three": "0.160.0",
+    "three-mesh-bvh": "0.9.13"
+  }
 }

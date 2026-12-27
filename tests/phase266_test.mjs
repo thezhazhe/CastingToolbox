@@ -35,7 +35,7 @@ export const tests = [
     },
   },
   {
-    name: '266-2 六图分别位于对应结果附近；集中式图卡已取消',
+    name: '266-2 六图入口：浇注四图集中独立教学区、冒口图5/4集中；集中式图卡已取消（任务346布局更新）',
     fn: () => {
       const gv = read('js/views/gatingView.js');
       const rv = read('js/views/riserView.js');
@@ -47,10 +47,18 @@ export const tests = [
       assert(gv.indexOf("figureAccordion('fig6')") > gv.indexOf('id="g_sp_area"'), '图6 未靠近直浇道结果');
       assert(rv.indexOf("figureAccordion('fig4')") > rv.indexOf('id="r_results"'), '图4 未靠近冒口结果');
       assert(rv.indexOf("figureAccordion('fig5')") > rv.indexOf("figureAccordion('fig4')"), '图5 未放在冒口结果区域');
-      assert(rc.indexOf("figureAccordion('fig4')") > rc.indexOf('riserShapeRow(r)') && rc.indexOf("figureAccordion('fig5')") > rc.indexOf('${body}'), '设计中心图4/5 未靠近冒口结果');
-      assert(rc.indexOf("figureAccordion('fig6')") > rc.indexOf('直浇道') && rc.indexOf("figureAccordion('fig6')") < rc.indexOf('${runnerBox(g)}'), '设计中心图6 未靠近直浇道');
-      assert(rc.indexOf("figureAccordion('fig3')") > rc.indexOf('function runnerBox'), '设计中心图3 未靠近横浇道');
-      assert(rc.indexOf("figureAccordion('fig1')") > rc.indexOf('function ingateBox') && rc.indexOf("figureAccordion('fig2')") > rc.indexOf('function ingateBox'), '设计中心图1/2 未靠近内浇口');
+      /* 任务346：设计中心冒口图5在上、图4（顶凹槽）移到图5下方同区集中；浇注四图全部移出结果盒，
+         统一到结果页靠下的独立「浇注系统结构说明」区域（默认折叠）。原“必须贴近各尺寸盒”的布局契约按新需求更新。 */
+      const riserBlock = rc.slice(rc.indexOf('function riserSection'), rc.indexOf('function gatingTeachingHtml'));
+      assert(riserBlock.includes("figureAccordion('fig5')") && riserBlock.includes("figureAccordion('fig4')") && riserBlock.indexOf("figureAccordion('fig5')") < riserBlock.indexOf("figureAccordion('fig4')"), '设计中心冒口教学图应在同一区且图5在前、图4（凹槽）在下');
+      const teachFn = rc.slice(rc.indexOf('function gatingTeachingHtml()'), rc.indexOf('function gatingSection('));
+      assert(["fig6", 'fig3', 'fig1', 'fig2'].every(k => teachFn.includes(`figureAccordion('${k}')`)), '四张浇注教学图应集中在 gatingTeachingHtml 独立教学区');
+      const ingateBlock = rc.slice(rc.indexOf('function ingateBox'), rc.indexOf('function runnerBox'));
+      const runnerBlock = rc.slice(rc.indexOf('function runnerBox'), rc.indexOf('function gatingTeachingHtml'));
+      assert(!ingateBlock.includes('figureAccordion(') && !runnerBlock.includes('figureAccordion('), '任务346：图1/2/3/6 不得继续挤在浇道尺寸与截面各结果盒内');
+      const gSec = rc.slice(rc.indexOf('function gatingSection('), rc.indexOf('function cgSrcTag('));
+      assert(gSec.includes('${gatingTeachingHtml()}') && !gSec.includes('figureAccordion('), '浇注教学区独立挂载在结果页靠下位置');
+      assert(rc.includes('data-gating-teaching') && /浇注系统结构说明/.test(rc), '独立教学区名称=浇注系统结构说明');
     },
   },
   {

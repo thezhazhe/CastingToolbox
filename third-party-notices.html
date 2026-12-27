@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0B0F1A">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>第三方开源组件 · Casting Toolbox</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+<style>
+  .tp-wrap { max-width: 920px; margin: 0 auto; padding: 30px 20px 56px; }
+  .tp-back { display: inline-block; margin-bottom: 20px; color: var(--primary); font-size: .82rem; text-decoration: none; }
+  .tp-back:hover { text-decoration: underline; }
+  .tp-wrap h1 { margin: 0 0 6px; font-size: 1.5rem; letter-spacing: .2px; }
+  .tp-wrap h2 { margin: 30px 0 10px; font-size: 1.03rem; }
+  .tp-lede { margin: 0 0 22px; color: var(--text-secondary); line-height: 1.75; font-size: .88rem; }
+  .tp-note { margin: 14px 0 0; padding: 11px 13px; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-secondary); background: var(--bg-card); font-size: .8rem; line-height: 1.7; }
+  .tp-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); padding: 4px 16px; }
+  .tp-row { padding: 14px 0; border-top: 1px solid var(--border); font-size: .84rem; line-height: 1.7; }
+  .tp-row:first-child { border-top: 0; }
+  .tp-row b { color: var(--text); }
+  .tp-meta { color: var(--text-muted); font-size: .78rem; overflow-wrap: anywhere; }
+  .tp-links { margin: 10px 0 0; padding-left: 18px; line-height: 1.9; font-size: .82rem; }
+  .tp-links a, .tp-wrap p a { color: var(--primary); text-decoration: none; }
+  .tp-links a:hover, .tp-wrap p a:hover { text-decoration: underline; }
+  .tp-en { color: var(--text-secondary); font-size: .82rem; line-height: 1.7; }
+  .tp-en h2 { color: var(--text); }
+  @media (max-width: 600px) {
+    .tp-wrap { padding: 22px 14px 40px; }
+    .tp-wrap h1 { font-size: 1.28rem; }
+    .tp-card { padding: 2px 12px; }
+  }
+</style>
+</head>
+<body>
+<main class="tp-wrap">
+  <a class="tp-back" href="index.html#/home">← 返回 Casting Toolbox</a>
+  <h1>第三方开源组件</h1>
+  <p class="tp-lede">Casting Toolbox 自身源代码采用 MIT 许可。产品中包含以下第三方组件；它们各自保留原有许可证，不因本项目采用 MIT 而改变。本页是来源与许可证记录，不构成法律意见；许可证条款适用的专业法律审查仍待法律确认。</p>
+
+  <h2>可选 STEP/STP 导入（occt-wasm）</h2>
+  <div class="tp-card">
+    <div class="tp-row">
+      <b>occt-wasm 5.24.1</b>
+      <div>STEP/STP 转换引擎的浏览器运行时。包装/工具部分：MIT OR Apache-2.0；编译出的 WASM：LGPL-2.1-only WITH OCCT-exception-1.0。</div>
+      <div class="tp-meta">上游：<a href="https://github.com/andymai/occt-wasm" target="_blank" rel="noopener noreferrer">github.com/andymai/occt-wasm</a> · tag v5.24.1 · commit 12d2e808c2465d3b39cdee1f8f49774cc8c0f0e3 · 随包 15 个文件与 npm occt-wasm@5.24.1 逐字节一致（2026-12-27 核对）</div>
+      <div class="tp-meta">对应源码归档：<a href="third_party/occt-wasm/README.md">third_party/occt-wasm/README.md</a>（occt-wasm-v5.24.1-12d2e808…tar.gz，SHA-256 eaba4c02…）</div>
+    </div>
+    <div class="tp-row">
+      <b>Open CASCADE Technology (OCCT) 8.0</b>
+      <div>编译在 occt-wasm WASM 中的几何内核，使用 LGPL-2.1-only WITH OCCT-exception-1.0（OCCT exception 是链接例外，不等同于整体免于 LGPL 义务）。本软件使用 Open CASCADE Technology 提供的功能（OCCT exception 要求的显著声明）。版权声明见源码文件头（Copyright (c) … OPEN CASCADE SAS）。</div>
+      <div class="tp-meta">源码 commit：a9620f61e167ebaef90a15d61d25ebe00a6a8720（andymai/OCCT 分支，该提交及同一 tree 也存在于 Open-Cascade-SAS/OCCT）· 构建来源记录 <a href="vendor/occt-wasm/SOURCE.txt">SOURCE.txt</a></div>
+      <div class="tp-meta">对应源码归档：<a href="third_party/occt/README.md">third_party/occt/README.md</a>（occt-8.0-a9620f61…tar.gz，SHA-256 f53aa11f2cc6d2c8…）· 构建说明 <a href="docs/THIRD_PARTY/OCCT_WASM_BUILD.md">docs/THIRD_PARTY/OCCT_WASM_BUILD.md</a> · 替换说明 <a href="docs/THIRD_PARTY/OCCT_WASM_REPLACE.md">docs/THIRD_PARTY/OCCT_WASM_REPLACE.md</a></div>
+    </div>
+    <div class="tp-row">
+      <b>RapidJSON 1.1.0</b>
+      <div>OCCT/WASM 构建中包含的 JSON 库（上游构建脚本会打一个 const-member 赋值补丁），使用 MIT License。上游源码 tarball 与补丁 diff 见 <a href="third_party/rapidjson/README.md">third_party/rapidjson/</a>。</div>
+    </div>
+    <div class="tp-row">
+      <b>Emscripten 生成的胶水代码</b>
+      <div>vendor/occt-wasm/occt-wasm.js 由 Emscripten（上游构建镜像 emscripten/emsdk:5.0.3）生成；Emscripten 许可证文本见 <a href="vendor/LICENSES/EMSCRIPTEN-LICENSE.txt">vendor/LICENSES/EMSCRIPTEN-LICENSE.txt</a>。</div>
+    </div>
+  </div>
+
+  <h2>既有渲染依赖</h2>
+  <div class="tp-card">
+    <div class="tp-row">
+      <b>three.js r160 · OrbitControls · STLLoader</b>
+      <div>3D 视图与 STL 读取依赖，使用 MIT License。</div>
+      <div class="tp-meta">vendor/three.module.js、vendor/controls/OrbitControls.js、vendor/loaders/STLLoader.js 与 npm three@0.160.0 对应文件逐字节一致</div>
+    </div>
+    <div class="tp-row">
+      <b>three-mesh-bvh 0.9.13</b>
+      <div>加速射线/网格查询，使用 MIT License。</div>
+      <div class="tp-meta">vendor/mesh-bvh.module.js 与 npm three-mesh-bvh@0.9.13 的 build/index.module.js 逐字节一致（2026-12-27 核对）</div>
+    </div>
+  </div>
+
+  <h2>Windows EXE 内置运行时</h2>
+  <div class="tp-card">
+    <div class="tp-row">
+      <b>Node.js SEA 运行时（v24.18.0）</b>
+      <div>CastingToolbox.exe 为 Node.js 单文件可执行程序（Single Executable Application），内嵌 Node.js 运行时。Node.js 采用 MIT 许可，其 LICENSE 文件同时包含其捆绑依赖的许可证文本。</div>
+      <div class="tp-meta">许可证文本：vendor/LICENSES/NODE-LICENSE.txt（对应 https://raw.githubusercontent.com/nodejs/node/v24.18.0/LICENSE）</div>
+    </div>
+  </div>
+
+  <h2>许可证文本</h2>
+  <p><a href="THIRD_PARTY_NOTICES.md">完整第三方声明（THIRD_PARTY_NOTICES.md）</a> · <a href="THIRD_PARTY_MANIFEST.md">组件清单与状态（THIRD_PARTY_MANIFEST.md）</a> · <a href="vendor/occt-wasm/SOURCE.txt">SOURCE.txt</a></p>
+  <ul class="tp-links">
+    <li><a href="vendor/occt-wasm/LICENSE-MIT">LICENSE-MIT</a> · <a href="vendor/occt-wasm/LICENSE-APACHE">LICENSE-APACHE</a></li>
+    <li><a href="vendor/occt-wasm/LICENSE_LGPL_21.txt">LGPL-2.1</a> · <a href="vendor/occt-wasm/OCCT_LGPL_EXCEPTION.txt">OCCT Exception</a></li>
+    <li><a href="vendor/occt-wasm/LICENSE_RAPIDJSON.txt">LICENSE_RAPIDJSON</a> · <a href="vendor/occt-wasm/NOTICE.md">NOTICE</a></li>
+    <li><a href="vendor/LICENSES/THREE-LICENSE.txt">three.js MIT</a> · <a href="vendor/LICENSES/THREE-MESH-BVH-LICENSE.txt">three-mesh-bvh MIT</a> · <a href="vendor/LICENSES/NODE-LICENSE.txt">Node.js LICENSE</a> · <a href="vendor/LICENSES/EMSCRIPTEN-LICENSE.txt">Emscripten LICENSE</a></li>
+    <li><a href="third_party/occt/LICENSE_LGPL_21.txt">third_party/occt/LICENSE_LGPL_21.txt</a> · <a href="third_party/occt/OCCT_LGPL_EXCEPTION.txt">third_party/occt/OCCT_LGPL_EXCEPTION.txt</a></li>
+  </ul>
+
+  <h2>对应源码、构建与替换</h2>
+  <ul class="tp-links">
+    <li><b>对应源码：</b><a href="third_party/occt/README.md">OCCT 8.0 源码归档（third_party/occt/）</a> · <a href="third_party/occt-wasm/README.md">occt-wasm 5.24.1 源码归档（third_party/occt-wasm/）</a> · <a href="third_party/rapidjson/README.md">RapidJSON 1.1.0 源码与补丁（third_party/rapidjson/）</a></li>
+    <li><b>构建说明：</b><a href="docs/THIRD_PARTY/OCCT_WASM_BUILD.md">docs/THIRD_PARTY/OCCT_WASM_BUILD.md</a>（OCCT commit、emsdk 5.0.3、Rust 1.95、CMake、Ninja、全部编译/链接参数、补丁与步骤）</li>
+    <li><b>替换说明：</b><a href="docs/THIRD_PARTY/OCCT_WASM_REPLACE.md">docs/THIRD_PARTY/OCCT_WASM_REPLACE.md</a>（把自行构建的 occt-wasm.wasm 覆盖到 vendor/occt-wasm/occt-wasm.wasm 即可；EXE 不内嵌 WASM，应用无哈希/签名校验；最小自检 <code>node scripts/verify_occt_wasm.mjs</code>）</li>
+  </ul>
+  <p>OCCT 源码归档体积较大，不放入普通 Windows 运行包；Windows 包随附本页、第三方声明、组件清单、上述构建/替换说明、OCCT 许可证原文与源码获取说明（<code>third_party/occt/README.md</code>、<code>SHA256SUMS.txt</code>）。源码归档放在本仓库/网页版的 <code>third_party/occt/</code> 与 <code>third_party/occt-wasm/</code>，可随版本发布作为独立源码包提供。</p>
+  <p>本页和第三方声明是来源与许可证记录，不构成法律意见，也不声称已完成专业法律审查；OCCT exception 的适用范围、LGPL 义务清单、Emscripten 生成物通知形式以及已有公开预览站的处置仍需在公开发布前由维护者取得专业法律意见。</p>
+
+  <hr style="border:0;border-top:1px solid var(--border);margin:28px 0">
+
+  <section class="tp-en" lang="en">
+    <h2>Third-party components</h2>
+    <p>Casting Toolbox's own source code is MIT-licensed. The product distributes the following third-party components under their own terms:</p>
+    <ul class="tp-links">
+      <li><b>occt-wasm 5.24.1</b> (optional STEP/STP import) — wrapper/tooling: MIT OR Apache-2.0; compiled WASM: LGPL-2.1-only WITH OCCT-exception-1.0. The 15 files in <code>vendor/occt-wasm/</code> are byte-identical to npm <code>occt-wasm@5.24.1</code>. Source archive: <a href="third_party/occt-wasm/README.md">third_party/occt-wasm/README.md</a>.</li>
+      <li><b>Open CASCADE Technology (OCCT) 8.0</b> (compiled into the WASM; commit <code>a9620f61…</code>) — LGPL-2.1-only WITH OCCT-exception-1.0. Copyright notices remain in the source headers (Copyright (c) … OPEN CASCADE SAS). This software uses facilities provided by the Open CASCADE Technology software. Source archive: <a href="third_party/occt/README.md">third_party/occt/README.md</a> (SHA-256 f53aa11f2cc6d2c8…); build: <a href="docs/THIRD_PARTY/OCCT_WASM_BUILD.md">OCCT_WASM_BUILD.md</a>; replace: <a href="docs/THIRD_PARTY/OCCT_WASM_REPLACE.md">OCCT_WASM_REPLACE.md</a>. The OCCT exception is a linking exception, not a blanket exemption from LGPL obligations.</li>
+      <li><b>RapidJSON 1.1.0</b> (in the WASM build; patched by upstream for a const-member assignment) — MIT License; tarball and patch in <a href="third_party/rapidjson/README.md">third_party/rapidjson/</a>.</li>
+      <li><b>Emscripten-generated glue</b> (<code>occt-wasm.js</code>, emsdk 5.0.3) — Emscripten licence text: <a href="vendor/LICENSES/EMSCRIPTEN-LICENSE.txt">vendor/LICENSES/EMSCRIPTEN-LICENSE.txt</a>.</li>
+      <li><b>three.js r160, OrbitControls, STLLoader</b> (<code>vendor/</code>) — MIT License.</li>
+      <li><b>three-mesh-bvh 0.9.13</b> (<code>vendor/mesh-bvh.module.js</code>, byte-identical to npm 0.9.13) — MIT License.</li>
+      <li><b>Node.js SEA runtime v24.18.0</b> (embedded in <code>CastingToolbox.exe</code>) — MIT License plus bundled dependency licences in its LICENSE file.</li>
+    </ul>
+    <p>Exact versions, source archives (SHA-256), build parameters and replacement instructions: <a href="THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>, <a href="THIRD_PARTY_MANIFEST.md">THIRD_PARTY_MANIFEST.md</a>, <a href="docs/THIRD_PARTY/OCCT_WASM_BUILD.md">OCCT_WASM_BUILD.md</a>, <a href="docs/THIRD_PARTY/OCCT_WASM_REPLACE.md">OCCT_WASM_REPLACE.md</a>, <a href="third_party/occt/README.md">third_party/occt/</a> and <code>vendor/LICENSES/</code>.</p>
+    <p>The app loads <code>vendor/occt-wasm/occt-wasm.wasm</code> from a URL as a separate file (it is not embedded in the EXE); there is no hash/signature check and the local servers use <code>no-store</code>, so a user-built WASM can be dropped in at <code>vendor/occt-wasm/occt-wasm.wasm</code>. This page is a provenance and licence record, not a legal opinion; professional legal review of the licence terms is still pending.</p>
+  </section>
+
+  <p class="tp-note">本页不是法律意见。项目自身的 MIT 许可不改变第三方组件的许可证；具体分发义务以相应许可证原文和专业法律意见为准。法律审查状态：待专业法律确认（技术层面的许可证材料已按任务 360 落实，见 THIRD_PARTY_MANIFEST.md）。</p>
+</main>
+</body>
+</html>

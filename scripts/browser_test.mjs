@@ -77,6 +77,11 @@ try {
       if (!n) return null;
       return { hidden: n.hidden === true, text: n.textContent.replace(/\\s+/g, ' ').trim() };
     })(),
+    navCases: (function () {
+      var n = document.querySelector('.nav-item[data-view="cases"]');
+      if (!n) return null;
+      return { hidden: n.hidden === true, text: n.textContent.replace(/\\s+/g, ' ').trim() };
+    })(),
     toolCards: document.querySelectorAll('.tool-card').length,
     search: !!document.getElementById('globalSearch'),
     homeHero: !!document.querySelector('.home-hero'),
@@ -90,7 +95,10 @@ try {
   check('页面标题', shell.title.includes('Casting Toolbox'), shell.title);
   // PHASE189-B：工艺检测中心入口对普通用户隐藏；DOM/i18n/试用标记/路由保留。
   //   可见导航 5 → 4，但必须证明隐藏项仍在 DOM 中，而不是被删除或只改数字。
-  check('侧边栏 4 个可见导航（检测中心已隐藏）', shell.navItems === 4, String(shell.navItems));
+  // 318-I：工程案例移出一级导航（入口改为 计算工具 → 方法与缺陷诊断 → 案例参考）→ 可见导航 5 → 4；
+  //   直接相关断言按新结构更新：侧栏不得再有 data-view="cases" 项；路由 #/cases 仍保留（见 318-I 验收）。
+  check('侧边栏 4 个可见导航（工程案例已移出一级；检测中心已隐藏）', shell.navItems === 4, String(shell.navItems));
+  check('侧栏不再有工程案例一级导航（318-I）', !shell.navCases, JSON.stringify(shell.navCases));
   check('检测中心导航 DOM 保留但 hidden', !!shell.navInspection && shell.navInspection.hidden === true
     && /工艺检测中心/.test(shell.navInspection.text), JSON.stringify(shell.navInspection));
   check('首页渲染（大搜索框）', shell.homeHero && shell.homeSearch);
@@ -202,7 +210,8 @@ try {
   await send('Runtime.evaluate', { expression: `document.querySelector('[data-view="knowledge"]').click()` });
   await wait(400);
   r = await send('Runtime.evaluate', { expression: `document.querySelectorAll('.kb-theme').length`, returnByValue: true });
-  check('知识库主题树渲染 7 类', r.result.value === 7, String(r.result.value));
+  // 318-F：新增“工程案例”主题（7 → 8）；旧断言 7 已过时，按真实结构更新
+  check('知识库主题树渲染 8 类（含工程案例）', r.result.value === 8, String(r.result.value));
 
   // ---- 3. 切到铸造工艺设计中心（工艺向导入口已升级，见 v0.17） ----
   await send('Runtime.evaluate', { expression: `document.querySelector('[data-view="designCenter"]').click()` });
@@ -582,7 +591,8 @@ try {
     topSearchVisible: getComputedStyle(document.querySelector('.search-wrap')).display !== 'none',
   })`, returnByValue: true });
   const calclist = JSON.parse(r.result.value);
-  check('返回计算器列表', calclist.cards === 15, String(calclist.cards));
+  // 318-J：案例参考改为与铸造原则/缺陷查找一致的同级 .tool-card（方法分类下共 3 张）→ 计算器页 .tool-card 15 → 16
+  check('返回计算器列表', calclist.cards === 16, String(calclist.cards));
   check('计算页显示顶栏搜索', calclist.topSearchVisible);
 
   // ---- 10. 知识库：主题树 ----
@@ -595,7 +605,8 @@ try {
   })`, returnByValue: true });
   const kb = JSON.parse(r.result.value);
   console.log('\n[知识库]');
-  check('主题树渲染 7 主题', kb.themes === 7, String(kb.themes));
+  // 318-F：新增“工程案例”主题（7 → 8）
+  check('主题树渲染 8 主题（含工程案例）', kb.themes === 8, String(kb.themes));
   check('默认展开有卡片+摘要', kb.items >= 1 && kb.summaries >= kb.items, `${kb.items}/${kb.summaries}`);
 
   // 型砂主题：独立成类 + 双显 DISA 砂条目
@@ -696,7 +707,8 @@ try {
   await send('Runtime.evaluate', { expression: `document.querySelector('[data-view="calculators"]').click()` });
   await wait(400);
   r = await send('Runtime.evaluate', { expression: `document.querySelectorAll('.tool-card').length`, returnByValue: true });
-  check('返回计算器列表', r.result.value === 15, String(r.result.value));
+  // 318-J：同上（.tool-card 15 → 16）
+  check('返回计算器列表', r.result.value === 16, String(r.result.value));
 
   // ---- 14. 主题切换 + 知识字段中文化 ----
   await send('Runtime.evaluate', { expression: `document.getElementById('themeBtn').click()` });
@@ -721,6 +733,12 @@ try {
     hasDisclaimer: (document.querySelector('.donate-page')?.textContent || '').includes('关于支持者名单'),
     hasListZone: !!document.querySelector('.donate-page .sr-people, .donate-page .sr-empty'),
     qrLoaded: (function(){ var im = document.querySelector('.donate-page .donate-qr'); return !!im && im.complete && im.naturalWidth > 0; })(),
+    qrEntries: document.querySelectorAll('.donate-page .sr-qr-entry').length,
+    alipayEntry: !!document.querySelector('.donate-page [data-qr-entry="alipay"] [data-qr="alipay"]'),
+    wechatEntry: !!document.querySelector('.donate-page [data-qr-entry="wechat"]'),
+    wechatLoaded: (function(){ var im = document.querySelector('.donate-page img[data-qr="wechat"]'); return !!im && im.complete && im.naturalWidth > 0 && !im.hidden && getComputedStyle(im).display !== 'none'; })(),
+    wechatPlaceholderHidden: (function(){ var p = document.querySelector('.donate-page [data-qr-placeholder]'); return !p || p.hidden; })(),
+    wechatSrc: (function(){ var im = document.querySelector('.donate-page img[data-qr="wechat"]'); return im ? (im.getAttribute('src') || '') : ''; })(),
     author: !!document.querySelector('.donate-page .donate-author')
   })`, returnByValue: true });
   const dn = JSON.parse(r.result.value);
@@ -729,7 +747,9 @@ try {
   check('三块结构齐全（支持方式 / 支持者展示 / 支持者名单）', dn.cards >= 3, `cards=${dn.cards}`);
   check('不需要的“一个重要说明”已移除，支持者名单说明仍保留', !dn.hasAdNote && dn.hasDisclaimer);
   check('支持者名单区存在（空态或列表）', dn.hasListZone);
-  check('二维码完整加载', dn.qrLoaded);
+  check('支付宝二维码完整加载', dn.qrLoaded);
+  check('支付宝 / 微信支付双入口并列', dn.qrEntries === 2 && dn.alipayEntry && dn.wechatEntry, JSON.stringify({ entries: dn.qrEntries, alipay: dn.alipayEntry, wechat: dn.wechatEntry }));
+  check('微信二维码真实加载显示（非占位）、路径 assets/wechat_qr.png', dn.wechatLoaded && dn.wechatPlaceholderHidden && dn.wechatSrc === 'assets/wechat_qr.png', JSON.stringify({ loaded: dn.wechatLoaded, phHidden: dn.wechatPlaceholderHidden, src: dn.wechatSrc }));
   check('作者署名行保留', dn.author);
   await send('Runtime.evaluate', { expression: `document.querySelector('.donate-page [data-open-lightbox]').click()` });
   await wait(300);
@@ -740,22 +760,25 @@ try {
   r = await send('Runtime.evaluate', { expression: `document.getElementById('qrLightbox').hidden`, returnByValue: true });
   check('Esc 关闭放大层', r.result.value);
 
-  // ---- 14c. 反馈弹窗（请用户发邮件 + 感谢） ----
-  await send('Runtime.evaluate', { expression: `document.getElementById('btnSource').click()` });
+  // ---- 14c. 关于窗口内的反馈区（任务351：原反馈弹窗合并到「关于」，顶部不再单独有反馈入口） ----
+  await send('Runtime.evaluate', { expression: `document.getElementById('btnAbout').click()` });
   await wait(300);
   r = await send('Runtime.evaluate', { expression: `JSON.stringify({
-    modalOpen: !document.getElementById('feedbackModal').hidden,
-    hasMail: document.body.innerHTML.includes('320451242@QQ.COM'),
-    hasThanks: document.body.innerHTML.includes('谢谢你') && document.body.innerHTML.includes('完全开源、永久免费')
+    modalOpen: !document.getElementById('aboutModal').hidden,
+    noLegacyFeedback: !document.getElementById('btnSource') && !document.getElementById('feedbackModal'),
+    hasFeedbackSection: !!document.querySelector('#aboutFeedback'),
+    hasMail: (document.querySelector('#aboutFeedback')?.innerText || '').includes('320451242@QQ.COM'),
+    hasThanks: (document.querySelector('#aboutFeedback')?.innerText || '').includes('谢谢你') && (document.querySelector('#aboutFeedback')?.innerText || '').includes('完全开源、永久免费'),
+    hasIssues: (document.querySelector('#aboutFeedback')?.innerHTML || '').includes('github.com/thezhazhe/CastingToolbox/issues'),
+    noUpload: (document.querySelector('#aboutFeedback')?.innerText || '').includes('不会自动上传')
   })`, returnByValue: true });
   const fbk = JSON.parse(r.result.value);
-  console.log('\n[反馈]');
-  check('反馈弹窗打开', fbk.modalOpen);
-  check('反馈含邮箱+感谢', fbk.hasMail && fbk.hasThanks);
-  await send('Runtime.evaluate', { expression: `document.querySelector('#feedbackModal [data-close-modal]').click()` });
+  console.log('\n[关于+反馈]');
+  check('关于窗口打开', fbk.modalOpen);
+  check('顶部无独立反馈入口/旧反馈弹窗', fbk.noLegacyFeedback);
+  check('关于内含反馈区（GitHub Issues/邮箱/感谢/不上传）', fbk.hasFeedbackSection && fbk.hasMail && fbk.hasThanks && fbk.hasIssues && fbk.noUpload);
+  await send('Runtime.evaluate', { expression: `document.querySelector('#aboutModal [data-close-about]').click()` });
   await wait(200);
-  r = await send('Runtime.evaluate', { expression: `document.getElementById('feedbackModal').hidden`, returnByValue: true });
-  check('反馈弹窗关闭', r.result.value);
 
   // ---- 14d. 关于/许可弹窗（作者 + 开源 + 禁止盗用，APK/EXE 共用） ----
   await send('Runtime.evaluate', { expression: `document.getElementById('btnAbout').click()` });

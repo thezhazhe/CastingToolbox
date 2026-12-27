@@ -185,19 +185,20 @@ export const tests = [
 
   /* ================= 二、左下角 Support / Resources ================= */
   {
-    name: '98-H 版本元数据 V2.1.0：唯一来源 + 关于弹窗中英 + package/manifest/bat 一致；侧栏同版本',
+    name: '98-H 版本元数据 V2.3.0：唯一来源 + 关于弹窗中英 + package/manifest/bat 一致；侧栏同版本',
     fn: () => {
       assert(/^\d+\.\d+\.\d+$/.test(VERSION), `version.js 仍为语义化版本（实际 ${VERSION}）`);
-      assert(VERSION === '2.1.0', `本次发布版本应为 2.1.0（实际 ${VERSION}）`);
+      assert(VERSION === '2.3.0', `本次发布版本应为 2.3.0（实际 ${VERSION}）`);
       assert(VERSION_LABEL === 'v' + VERSION, 'VERSION_LABEL = v + VERSION');
       const html = read('index.html');
-      // V2.1.0 正式版：侧栏显示与 version.js 相同的发布版本。
+      // 侧栏显示与 version.js 相同的发布版本。
       assert(html.includes(`<b id="appVersion">${VERSION_LABEL}</b>`), `侧栏显示 ${VERSION_LABEL}`);
       assert(html.includes(`<b>版本：</b>${VERSION_LABEL} `), `关于弹窗静态版本 = ${VERSION_LABEL}`);
       assert(read('js/i18n/zh-CN.js').includes(`<b>版本：</b>${VERSION_LABEL} `), '中文词条表版本');
       assert(read('js/i18n/en-US.js').includes(`<b>Version:</b> ${VERSION_LABEL} `), '英文词条表版本');
       assert(JSON.parse(read('package.json')).version === VERSION, 'package.json 版本');
-      assert(read('dist/apk/project/AndroidManifest.xml').includes(`android:versionName="${VERSION}"`), 'AndroidManifest 版本');
+      // V2.3.0（任务359）：改读入库的 android/AndroidManifest.xml（dist/apk 被 gitignore）
+      assert(read('android/AndroidManifest.xml').includes(`android:versionName="${VERSION}"`), 'AndroidManifest 版本');
       assert(read('build_exe.bat').includes(`"${VERSION}"`), 'build_exe.bat 传入版本');
       // 不得再有 V1.0.0 残留（version.js 的注释示例除外）
       for (const f of ['index.html', 'js/i18n/zh-CN.js', 'js/i18n/en-US.js', 'package.json', 'build_exe.bat']) {

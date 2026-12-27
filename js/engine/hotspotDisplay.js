@@ -3,11 +3,20 @@
 // 职责：热结 marker 的「显示半径」与「显示中心」——两者都只允许做
 // 有几何依据的视觉修正，绝不覆盖引擎输出的计算坐标（hotspot.x/y/z）。
 //
-// 显示半径：displayRadius = clamp(k × hotSpotCharacteristicSize, minR, maxR)
+// 显示半径（问题B 修订，仅显示层）：以模型包围盒对角线为尺度基准
+//   r = clamp(k × r_eq, minRatio × diag, maxRatio × diag)
 //   - characteristicSize = 热结区域等效球半径 r_eq = (3V/4π)^(1/3)
 //     （区域体积 V 是 V2/V3 都有的真实空间尺度数据；mc/modulus 是
 //     V/A 类长度量，对显示太小——r_eq 反映热结实际占多大空间）
-//   - minR / maxR 相对模型最小包围盒尺寸（小模型不遮零件，大模型不消失）
+//   - minR / maxR 与包围盒对角线 diag 成正比（不再使用绝对 mm 地板或最小边 minSize：
+//     绝对地板会让小模型球体超过零件厚度，minSize 会让大薄件显示过小）
+//   - 返回的世界半径仍由 ModelView3D 在相机/视口变化时做屏幕像素夹紧（见下）
+//
+// 屏幕像素夹紧（问题B 组合方案 A，仅显示层）：
+//   世界半径固定时，模型放大/缩小会让屏幕尺寸线性膨胀/缩小。ModelView3D 在既有
+//   controls.change / resize / setHotspots 时机，把核心球屏幕半径夹在
+//   [coreMinPx, coreMaxPx]（默认 6~20px），光晕与标签按同一投影比例同步；
+//   只改显示对象 transform/scale，不修改任何热节计算字段（position/Mc/regionVolume…）。
 //
 // 显示中心（命令文件 30.txt 五：三级规则）：
 //   一级：引擎位置本身 = 热结区域内部采样点几何质心（V2 0.95 连通域 /
@@ -23,11 +32,21 @@
 import * as THREE from 'three';
 
 export const DISPLAY_DEFAULTS = {
-  radiusK: 1.0,               // 视觉比例系数：显示半径 = k × 区域等效半径
-  minRadiusAbs: 2.5,          // 最小显示半径下限（mm，小热结仍可见）
-  minRadiusRatio: 0.02,       // 最小显示半径 = max(下限, minSize × 此值)
-  maxRadiusAbs: 8,            // 最大显示半径下限（mm）
-  maxRadiusRatio: 0.25,       // 最大显示半径 = max(下限, minSize × 此值)（不遮零件）
+  radiusK: 0.7,               // 视觉比例系数：显示半径 = k × 区域等效半径
+  minRadiusDiagRatio: 0.004,  // 最小显示半径 = 模型包围盒对角线 × 0.004
+  maxRadiusDiagRatio: 0.022,  // 最大显示半径 = 模型包围盒对角线 × 0.022
+                              //   （报告候选 0.004/0.02；实测校准：k=0.7、上限 0.022
+                              //   使四类模型适配视图核心半径约 15~17px；r_eq 仍在
+                              //   上限以内的热结继续按 r_eq 区分尺度，见任务 348 报告）
+  coreMinPx: 6,               // 核心球屏幕半径下限（px；缩放拉远/小视口仍可见）
+  coreMaxPx: 20,              // 核心球屏幕半径上限（px；放大/大视口不遮产品）
+  haloScale: 1.4,             // 光晕世界半径 = 核心球世界半径 × 此值（相对原 1.6 收紧）
+  haloOpacity: 0.22,          // 光晕透明度（原 0.28；低透明避免喧宾夺主）
+  labelWidthRatio: 2.6,       // 标签宽 px 基础 = 核心球屏幕半径 px × 此值
+  labelMinWidthPx: 34,        // 标签最小屏幕宽度（px，远距/大薄件可读）
+  labelMaxWidthPx: 46,        // 标签最大屏幕宽度（px，避免遮挡产品）
+  labelAspect: 0.5,           // 标签高/宽（canvas 96×48）
+  labelGapPx: 2,              // 标签底边与核心球顶部的屏幕间隙（px）
   midplaneCapRatio: 0.5,      // 中面修正上限 = 此值 × 区域等效半径
                               //   （网格相位偏差 ≤ vs/2 ≤ 壁厚/4 ≈ r_eq/2；
                               //   超限 = 局部几何非壁型（T 交叉/长段），保持原位置）
@@ -54,23 +73,69 @@ function hsPositionOf(hs) {
   return hs.position ? [hs.position[0], hs.position[1], hs.position[2]] : null;
 }
 
+/** 取模型包围盒对角线（mm）：接收 bounds 对象 / size 数组 / 数值；无效返回 0 */
+export function modelDiagonalOf(modelScale) {
+  if (typeof modelScale === 'number' && Number.isFinite(modelScale) && modelScale > 0) return modelScale;
+  if (modelScale && typeof modelScale === 'object') {
+    if (Number.isFinite(modelScale.diagonal) && modelScale.diagonal > 0) return modelScale.diagonal;
+    if (Array.isArray(modelScale.size) && modelScale.size.length === 3) {
+      const d = Math.hypot(modelScale.size[0], modelScale.size[1], modelScale.size[2]);
+      if (Number.isFinite(d) && d > 0) return d;
+    }
+  }
+  if (Array.isArray(modelScale) && modelScale.length === 3) {
+    const d = Math.hypot(modelScale[0], modelScale[1], modelScale[2]);
+    if (Number.isFinite(d) && d > 0) return d;
+  }
+  return 0;
+}
+
 /**
  * 显示半径（显示层专用；hs.x/y/z/mc 等计算数据一律不修改）
- * @param {object} hs      {mc, regionVolumeCm3 或 regionVolumeMm3}
- * @param {number} minSize 模型最小包围盒尺寸（mm，ModelView3D 持有）
- * @returns {{radius, characteristic, minR, maxR}}
+ * @param {object} hs          {mc, regionVolumeCm3 或 regionVolumeMm3}
+ * @param {object|number|number[]} modelScale 模型包围盒（含 diagonal）或对角线长度 mm
+ * @param {object} [opts]
+ * @returns {{radius, characteristic, minR, maxR, diagonal}}
  */
-export function displayRadiusFor(hs, minSize, opts = {}) {
+export function displayRadiusFor(hs, modelScale, opts = {}) {
   const o = { ...DISPLAY_DEFAULTS, ...opts };
-  const minSizeSafe = minSize > 0 ? minSize : 1;
+  const diagSafe = modelDiagonalOf(modelScale) || 1;   // 无模型尺度的兜底：1mm（正常调用总有 bounds）
   let char = regionEqRadius(regionVolumeOf(hs));
   if (char === null) char = hs.mc > 0 ? hs.mc : 5;   // 无体积 → mc 兜底（Fake/旧数据）
-  const minR = Math.max(o.minRadiusAbs, minSizeSafe * o.minRadiusRatio);
-  const maxR = Math.max(o.maxRadiusAbs, minSizeSafe * o.maxRadiusRatio);
+  const minR = diagSafe * o.minRadiusDiagRatio;
+  const maxR = diagSafe * o.maxRadiusDiagRatio;
   return {
     radius: Math.min(Math.max(o.radiusK * char, minR), maxR),
-    characteristic: char, minR, maxR,
+    characteristic: char, minR, maxR, diagonal: diagSafe,
   };
+}
+
+/**
+ * 核心球屏幕半径夹紧（显示层专用）。
+ * baseRadiusPx 为 B 方案世界半径在当前相机/视口下的投影像素半径；
+ * 返回夹紧后的像素半径及对应世界尺度比例（ModelView3D 用它缩放 marker 子对象）。
+ * @param {number} baseRadiusPx
+ * @returns {{radiusPx:number, scale:number, clamped:boolean, basePx:number}}
+ */
+export function clampCorePixelRadius(baseRadiusPx, opts = {}) {
+  const o = { ...DISPLAY_DEFAULTS, ...opts };
+  const basePx = Number.isFinite(baseRadiusPx) && baseRadiusPx > 0 ? baseRadiusPx : 0;
+  if (!(basePx > 0)) return { radiusPx: 0, scale: 1, clamped: false, basePx: 0 };
+  const radiusPx = Math.min(Math.max(basePx, o.coreMinPx), o.coreMaxPx);
+  return { radiusPx, scale: radiusPx / basePx, clamped: radiusPx !== basePx, basePx };
+}
+
+/**
+ * 标签屏幕像素尺寸（显示层专用；不再按模型物理尺寸直接缩放）。
+ * 宽度 = clamp(coreRadiusPx × labelWidthRatio, minWidth, maxWidth)，高/宽 = 0.5。
+ * @param {number} coreRadiusPx 夹紧后的核心球屏幕半径 px
+ * @returns {{widthPx:number, heightPx:number, gapPx:number}}
+ */
+export function labelPixelsFor(coreRadiusPx, opts = {}) {
+  const o = { ...DISPLAY_DEFAULTS, ...opts };
+  const rpx = Number.isFinite(coreRadiusPx) && coreRadiusPx > 0 ? coreRadiusPx : 0;
+  const widthPx = Math.min(Math.max(rpx * o.labelWidthRatio, o.labelMinWidthPx), o.labelMaxWidthPx);
+  return { widthPx, heightPx: widthPx * o.labelAspect, gapPx: o.labelGapPx };
 }
 
 /**

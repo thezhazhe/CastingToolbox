@@ -42,7 +42,7 @@ export const tests = [
     name: '71.7-T1 热结多选：逐热结冒口，不勾选不计算，主结果 = Mc 最大者（77.txt 二）',
     fn: () => {
       loadHotspotCase();
-      // 未勾选 → 自动按主热结 H1（行为与 71.6 一致）
+      // 未勾选 → 自动按最大设计 Mc 的热结（301 A1 起；本例 H1 恰好也是最大）
       const r0 = calc('riser')({});
       assert(r0.Mc === 18 && !r0.items, `未勾选 = 主热结自动（Mc=${r0.Mc}）`);
       // 只选 H2 → 只算 H2
@@ -117,7 +117,8 @@ export const tests = [
       assert(d.C.length === 2, `关联工艺卡片 2 张（实际 ${d.C.length}）`);
       assert(d.C[0].key === 'shrinkage' && d.C[0].value.includes('0.85'), '线收缩率卡片 = 综合比例');
       assert(!('spread' in d.C[0]) && d.C[0].lines.length === 1, '线收缩率只显示综合比例（不分方向明细）');
-      assert(d.C[1].key === 'machining' && d.C[1].value.includes('0.55'), `加工余量卡片 = 推荐值（${d.C[1].value}）`);
+      assert(d.C[1].key === 'machining' && d.C[1].value.includes('0.4～0.7 mm') && !d.C[1].value.includes('0.55'), `任务346：加工余量卡片主展示 = 原有推荐范围（${d.C[1].value}）`);
+      assert(d.C[1].lines.some(l => l.text.includes('当铸造精度不足或尺寸风险较高时，建议优先考虑取较大值。')), '加工余量卡片含取较大值选取建议');
       const html = page1Html(d);
       assert(html.includes('铸造工艺性'), '标题 = 铸造工艺性');
       assert(!html.includes('板块 A') && !html.includes('STL 基础信息'), 'STL 基础信息不再在本页（已入 ① 概览）');
@@ -139,7 +140,7 @@ export const tests = [
       assert(html.includes('data-hs-pane="0"') && html.includes('data-hs-pane="1"'), '每个热结独立面板');
       assert(html.includes('用户输入') && html.includes('该热结检出 9'), 'H2 标注用户修改值与该热结检出值');
       assert(html.includes(String(r.items[0].D)) && html.includes(String(r.items[1].D)), '两块冒口尺寸各自渲染');
-      assert(html.includes('冒口结果来自现有冒口计算器'), '结果出处标注保留');
+      assert(!html.includes('冒口结果来自现有冒口计算器'), '任务346：多热结结果页不再直接展示结果来源技术说明');
       // S5-01：旧体积提示已移除；保留设计依据（目标模数）、冒口颈与 H/D 等真实结果。
       assert(html.includes('目标冒口模数 Mr_target') && html.includes('冒口颈') && html.includes('H/D（高度 / 直径）'),
         '主要字段齐全（目标模数 / 冒口颈 / H/D）');

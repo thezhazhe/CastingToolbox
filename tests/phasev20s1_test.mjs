@@ -87,13 +87,14 @@ export const tests = [
       assert(Math.abs(r.Mc - 10.3) < 1e-9, `ok 态 Mc 应 = mcHotspot 10.3（实际 ${r.Mc}）`);
       assert(n.kind === HS_SRC_KIND.STL && !n.blocked && n.mc === 10.3, `ok 态文案 kind=${n.kind} blocked=${n.blocked} mc=${n.mc}`);
 
-      // ② NO_HOTSPOT → 用 wallHot（= 主体壁厚 ÷ 2），不阻断；**且必须把 reason 带出来**
+      // ② NO_HOTSPOT → 无人工 Mc 时阻断自动冒口；**且必须把 reason 带出来**
       loadCase(); seedHotspots('NO_HOTSPOT', [], 'no_candidate');
       r = riser()({}); n = note('未检测到热结候选');
-      assert(!r.blocked, 'NO_HOTSPOT 不应阻断');
-      assert(Math.abs(r.Mc - 34) < 1e-9, `NO_HOTSPOT 态 Mc 应 = wallHot 34（实际 ${r.Mc}）`);
-      assert(n.kind === HS_SRC_KIND.WALL && !n.blocked && n.mc === 34, `NO_HOTSPOT 文案 kind=${n.kind} mc=${n.mc}`);
-      assert(/主体壁厚 ÷ 2/.test(n.text), 'NO_HOTSPOT 文案必须说明"主体壁厚 ÷ 2"这条真实路径');
+      assert(r.blocked === true && r.reason === 'no_hotspot', 'NO_HOTSPOT 无人工 Mc 应阻断');
+      assert(n.kind === HS_SRC_KIND.BLOCKED_NO_HOTSPOT && n.blocked === true && n.mc === null,
+        `NO_HOTSPOT 文案 kind=${n.kind} blocked=${n.blocked} mc=${n.mc}`);
+      assert(/人工填写/.test(n.text) && /不会使用主体壁厚/.test(n.text),
+        'NO_HOTSPOT 文案必须说明人工填写、停用壁厚兜底');
       assert(n.extra && /热结分析原因/.test(n.extra), 'NO_HOTSPOT 必须把 reason 带出来（rejected 才有地方显示）');
       assert(n.extraParams[0] === '未检测到热结候选', `reason 应原样带出（实际 ${n.extraParams[0]}）`);
 
@@ -143,12 +144,16 @@ export const tests = [
       proj.set('process.mcHotspot', 12.5);              // mcHotspot 也被用户改过
       assert(Math.abs(riser()({}).Mc - 12.5) < 1e-9, '有热结项 ⇒ 取 mcHotspot 的用户值');
       assert(note().mc === 12.5, '文案与计算取同一个值');
-      // 无热结项时优先级：先 wallHot（与 calcManifest 的 `else if (isUserVal(wallHotSrc))` 同序）
+      // 无热结项时优先级：当前参数面板入口 mcHotspot 先于旧版 wallHot（与 calcManifest 同序）
       loadCase(); seedHotspots('NO_HOTSPOT', [], 'no_candidate');
       proj.set('process.wallHot', 21);
       proj.set('process.mcHotspot', 12.5);
-      assert(Math.abs(riser()({}).Mc - 21) < 1e-9, '无热结项 ⇒ 先取 wallHot 的用户值');
-      assert(note().mc === 21, '文案与计算取同一个值（无热结项时优先 wallHot）');
+      assert(Math.abs(riser()({}).Mc - 12.5) < 1e-9, '无热结项 ⇒ 先取 mcHotspot 的用户值');
+      assert(note().mc === 12.5, '文案与计算取同一个值（无热结项时优先 mcHotspot）');
+      // 只有旧版 wallHot 用户值时，仍尊重历史人工输入
+      loadCase(); seedHotspots('NO_HOTSPOT', [], 'no_candidate');
+      proj.set('process.wallHot', 21);
+      assert(Math.abs(riser()({}).Mc - 21) < 1e-9, '仅有旧版 wallHot 用户值时仍放行');
     },
   },
   {
@@ -390,7 +395,7 @@ export const tests = [
       assert(!/items\.length\s*\)/.test(head), '⚠ 取值前不得再用 items.length 判主分支（148-S0 §3.2 的根因）');
       // 五种状态在单一来源模块里各有分支
       const mod = readFileSync(join(__dirname, '..', 'js', 'views', 'hsSourceNote.js'), 'utf8');
-      ['BLOCKED_LOWCONF', 'BLOCKED_RESOLUTION', 'STL', 'WALL', 'NONE', 'USER'].forEach(k =>
+      ['BLOCKED_LOWCONF', 'BLOCKED_RESOLUTION', 'BLOCKED_NO_HOTSPOT', 'STL', 'WALL', 'NONE', 'USER'].forEach(k =>
         assert(new RegExp(`${k}:\\s*'`).test(mod), `HS_SRC_KIND.${k} 应有定义`));
       assert(/case 'LOW_CONFIDENCE'/.test(mod) && /case 'INSUFFICIENT_RESOLUTION'/.test(mod) && /case 'NO_HOTSPOT'/.test(mod),
         '五态分支: ok / NO_HOTSPOT / LOW_CONFIDENCE / INSUFFICIENT_RESOLUTION / default(none)');

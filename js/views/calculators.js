@@ -55,6 +55,20 @@ const toolCardHtml = (c) => `
     <div class="tool-tags">${c.tags.map(x => `<span class="chip">${t(x)}</span>`).join('')}</div>
   </div>`;
 
+/* 318-J（P0）：案例参考与「铸造原则」「缺陷查找」成为完全一致的同级卡片。
+   直接复用同一 toolCardHtml 组件与 .tools-grid 布局（宽度/高度/字体/徽章/图标/标签一致），
+   不再使用单独的 .calc-subbranch / .case-ref-card 长条布局。
+   路由 #/cases、#/cases/<id> 保持不变（旧链接仍可用）；CALCULATORS 注册表仍为 15 个计算器。 */
+const CASE_REF_TOOL = {
+  id: 'cases',
+  cat: 'method',
+  name: '案例参考',
+  icon: '🧾',
+  desc: '真实生产案例 · 失败经验 · 诊断过程 · 现场技巧（仅供工程参考，不直接用于计算）',
+  tags: ['案例', '失败经验', '诊断过程'],
+  status: 'ready',
+};
+
 function renderList(container) {
   markRelocalizable();   // PHASE 72：纯列表页，无表单状态
   const groups = calculatorsByCategory();
@@ -63,19 +77,27 @@ function renderList(container) {
       <h1 class="page-title">${t('计算工具')}</h1>
       <p class="page-sub">${t('calc.listSub', [CALCULATORS.length, groups.length])}</p>
     </div>
-    ${groups.map(g => `
+    ${groups.map(g => {
+      // 方法与缺陷诊断：2 个工具 + 案例参考（同一 tool-card 组件/同一网格）
+      const items = g.key === 'method' ? [...g.items, CASE_REF_TOOL] : g.items;
+      const countLabel = g.key === 'method'
+        ? `${t('{n} 个', [items.length])}${t('（含案例参考）')}`
+        : t('{n} 个', [items.length]);
+      return `
       <section class="calc-cat">
         <div class="calc-cat-head">
           <span class="calc-cat-icon">${g.icon}</span>
           <span class="calc-cat-name">${t(g.name)}</span>
           <span class="calc-cat-desc">${t(g.desc)}</span>
-          <span class="calc-cat-n">${t('{n} 个', [g.items.length])}</span>
+          <span class="calc-cat-n">${countLabel}</span>
         </div>
-        <div class="tools-grid">${g.items.map(toolCardHtml).join('')}</div>
-      </section>`).join('')}
+        <div class="tools-grid">${items.map(toolCardHtml).join('')}</div>
+      </section>`;
+    }).join('')}
   `;
   container.querySelectorAll('[data-open]').forEach(el => {
     el.addEventListener('click', () => {
+      if (el.dataset.open === 'cases') { location.hash = '#/cases'; return; }
       history.pushState({ view: 'calculators', id: el.dataset.open }, '', '#/calculators/' + el.dataset.open);
       renderDetail(container, getCalculator(el.dataset.open));
     });

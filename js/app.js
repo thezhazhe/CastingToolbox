@@ -9,6 +9,7 @@ import * as wizardView from './views/wizard.js';
 import * as homeView from './views/home.js';
 import * as donateView from './views/donateView.js';
 import * as searchView from './views/search.js';
+import * as caseLibraryView from './views/caseLibrary.js';   // 318-F：工程案例与经验
 import * as guideView from './views/guide.js';
 import * as devmode from './devmode.js';
 import * as context from './context.js';
@@ -31,6 +32,7 @@ const VIEWS = {
   wizard: wizardView,
   donate: donateView,
   search: searchView,
+  cases: caseLibraryView,
 };
 /* 168.txt B：工艺设计中心 / 工艺检测中心都依赖 ModelView3D → three.js。
    首页/普通计算器不 import 它们，只有真正进入这两个路由时才动态加载；
@@ -124,7 +126,8 @@ async function render(opts = {}) {
   const { view, params } = parseHash();
   // PHASE 72：语言切换触发的重渲染保留滚动位置（否则切语言会跳回页首）
   if (!opts.keepScroll) window.scrollTo(0, 0);   // 切换视图回顶部：点搜索结果进详情不再停留在旧滚动位置
-  const activeView = view === 'search' ? 'home' : view;   // 搜索结果页时点亮首页
+  // 318-I：案例参考已归入「计算工具 → 方法与缺陷诊断」，打开 #/cases 时点亮“计算工具”
+  const activeView = view === 'search' ? 'home' : (view === 'cases' ? 'calculators' : view);   // 搜索结果页时点亮首页
   document.body.classList.toggle('view-home', view === 'home');   // 首页隐藏顶栏搜索（首页自带大搜索框）
   // V2.0-P1-01 D2：工艺设计中心是"3D 主工作区"，需要比通用 1080px 更宽（142.txt §四 D2）。
   //   沿用同一套 body 级视图类机制（不引入 :has()，也不给 #view 加需要手工清理的状态）。
@@ -264,27 +267,32 @@ ctxModalEl.addEventListener('click', (e) => {
 document.getElementById('btnGuide')?.addEventListener('click', () => guideView.openGuide());
 guideView.bindGuide();
 
-/* ---- 反馈（GitHub Issues / 邮件） ---- */
-document.getElementById('btnSource').addEventListener('click', () => {
-  const m = document.getElementById('feedbackModal');
-  if (m) m.hidden = false;
-});
-document.getElementById('feedbackModal').addEventListener('click', (e) => {
-  if (e.target.closest('[data-close-modal]') || e.target === document.getElementById('feedbackModal')) document.getElementById('feedbackModal').hidden = true;
-});
-
-/* ---- 关于 / 许可 ---- */
+/* ---- 关于 / 许可 / 反馈（任务351：原「反馈」独立窗口合并到此窗口，顶部只保留一个「关于」入口） ---- */
 document.getElementById('btnAbout').addEventListener('click', () => {
   document.getElementById('aboutModal').hidden = false;
 });
 document.getElementById('aboutModal').addEventListener('click', (e) => {
   if (e.target.closest('[data-close-about]') || e.target === document.getElementById('aboutModal')) document.getElementById('aboutModal').hidden = true;
 });
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-about-feedback-jump]')) return;
+  document.getElementById('aboutFeedback')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+});
 
-/* ---- 二维码放大层（捐助平铺页 #/donate 的收款码由此放大；73.txt 弹窗改平铺后委托绑定） ---- */
+/* ---- 二维码放大层（支持与资源页 #/donate 的支付宝/微信收款码由此放大；按被点击图片设置大图） ---- */
 const qrLightbox = document.getElementById('qrLightbox');
 document.addEventListener('click', (e) => {
-  if (e.target.closest('[data-open-lightbox]')) qrLightbox.hidden = false;
+  const trigger = e.target.closest('[data-open-lightbox]');
+  if (!trigger) return;
+  // 占位态（img hidden / 加载失败）不打开放大层，避免显示破损图片
+  if (trigger.tagName === 'IMG' && (trigger.hidden || !(trigger.naturalWidth > 0))) return;
+  const big = qrLightbox.querySelector('.lightbox-img');
+  if (big && trigger.tagName === 'IMG') {
+    const src = trigger.currentSrc || trigger.src;
+    if (src) big.src = src;
+    if (trigger.alt) big.alt = trigger.alt;
+  }
+  qrLightbox.hidden = false;
 });
 qrLightbox.addEventListener('click', (e) => {
   if (e.target.closest('[data-close-lightbox]') || e.target.tagName !== 'IMG') qrLightbox.hidden = true;

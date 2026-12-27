@@ -112,15 +112,18 @@ export const tests = [
   {
     name: '71.6-T2 冒口链路闭环：STL 参数 → riser calculate → 结果对象完整（Case 2）',
     fn: () => {
-      const { hs, bodyRef } = loadCube50();
+      const { hs } = loadCube50();
+      // 299：cube50 是 NO_HOTSPOT；自动 Mc 已停用，链路测试使用人工确认值。
+      if (hs.status !== 'ok') {
+        proj.set('process.mcHotspot', 20, SRC.USER_OVERRIDE, CONF.USER_CONFIRMED);
+      }
       const R = runFixed();
       const r = R.riser;
       assert(r && !r.blocked, 'riser 未被门禁阻止');
       assert(r.Mc > 0, `Mc 有值（${r.Mc}）`);
-      // 无热点路径：Mc = wallHot = 主体壁厚/2（诚实兜底链）
       if (hs.status !== 'ok') {
-        assert(Math.abs(r.Mc - bodyRef / 2) < 0.05, `无热点时 Mc = 主体壁厚/2（${r.Mc} vs ${bodyRef / 2}）`);
-        assert(/未检测到可靠热点/.test(r.note || ''), `结果携带"未检测到可靠热点"说明（${r.note}）`);
+        assert(Math.abs(r.Mc - 20) < 1e-9, `NO_HOTSPOT 人工 Mc 应进入计算（${r.Mc}）`);
+        assert(/用户确认的热节模数/.test(r.note || ''), `结果携带人工放行说明（${r.note}）`);
       }
       for (const k of ['D', 'H', 'Mr_act', 'Mr_need', 'Vr', 'effV', 'eff', 'd_neck', 'M_neck', 'cw', 'needVol', 'modOk', 'volOk', 'level']) {
         assert(r[k] !== undefined && r[k] !== null, `riser 结果字段 ${k} 存在`);
@@ -130,17 +133,16 @@ export const tests = [
     },
   },
   {
-    name: '71.6-T3 冒口门禁读用户 Mc：无热点时手改 Mc 实际生效并如实标注（Case 2/5）',
+    name: '71.6-T3 冒口门禁读用户 Mc：无热点时人工 mcHotspot 实际生效并如实标注（Case 2/5）',
     fn: () => {
       loadCube50();
-      // UI 在无热点时把 Mc 写到 process.wallHot（mcDisplayPath）——门禁必须识别为用户输入
-      proj.set('process.wallHot', 15);
+      // 299：无热点时参数面板的人工入口写 process.mcHotspot（不再是 wallHot）。
+      proj.set('process.mcHotspot', 15);
       const R1 = runFixed();
       assert(R1.riser.Mc === 15, `用户 Mc=15 实际进入计算（实际 ${R1.riser.Mc}）`);
       assert(/用户确认的热节模数/.test(R1.riser.note || ''), `结果说明标注用户输入（${R1.riser.note}）`);
       assert(R1.riser.level === 'WARNING_REVIEW', '人工放行 → 需人工复核等级');
-      // 覆盖前的自动值仍可恢复（orig 语义）
-      assert(proj.get('process.wallHot').orig && proj.get('process.wallHot').orig.v > 0, 'orig 保留自动原值');
+      assert(proj.get('process.mcHotspot').src === SRC.USER_OVERRIDE, '人工 Mc 来源保留为 USER_OVERRIDE');
       // 有热点路径：UI 写 mcHotspot，同样生效
       proj.set('hotspots.status', 'ok', SRC.STL_GEOMETRY_ANALYSIS, CONF.HIGH);
       proj.set('hotspots.items', [{ id: 1, x: 0, y: 0, z: 0, mc: 20 }, { id: 2, x: 5, y: 0, z: 0, mc: 12 }], SRC.STL_GEOMETRY_ANALYSIS, CONF.MEDIUM);
@@ -192,16 +194,18 @@ export const tests = [
     },
   },
   {
-    name: '71.6-T6 NO_HOTSPOT 不伪装成可靠热点（Case 5）',
+    name: '71.6-T6 NO_HOTSPOT 不伪装成可靠热点：无人工 Mc 时直接阻断（Case 5 / 299）',
     fn: () => {
       const { hs } = loadCube50();
       assert(hs.status === 'NO_HOTSPOT', `cube50 当前引擎状态（${hs.status}）`);
       const R = runFixed();
       const r = R.riser;
-      assert(r.note && r.note.includes('未检测到可靠热点'), '结果明确标注"未检测到可靠热点"');
-      assert(r.note.includes('初步估算'), '明确是初步估算（非精确冒口设计）');
-      assert(r.level !== 'SAFE_TO_RECOMMEND', '不标为可直接采用');
-      assert(r.note.includes('不是 STL 识别出'), '显式声明这不是 STL 识别出的热点');
+      assert(r && r.blocked === true && r.reason === 'no_hotspot', 'NO_HOTSPOT 无人工 Mc 应阻断自动冒口');
+      assert(r.note && r.note.includes('未识别到可靠热节'), '结果明确标注"未识别到可靠热节"');
+      assert(r.note.includes('人工填写'), '明确人工填写入口');
+      assert(r.level === 'BLOCK_AUTO_RECOMMEND', '等级如实为自动建议已阻止');
+      assert(r.note.includes('不会使用主体壁厚'), '显式声明不再使用 wallHot 兜底');
+      assert(r.D === undefined && r.H === undefined, '阻断时不得给出冒口尺寸');
       // 分析失败（INSUFFICIENT_RESOLUTION）→ 门禁阻止（不绕过）
       proj.reset();   // 清掉可能的用户 Mc 覆盖（人工放行是唯一旁路——此处验证无人工输入时被阻止）
       proj.set('material.family', '灰铁');
@@ -225,6 +229,7 @@ export const tests = [
     name: '71.6-T7 重量语义：gating/yield = 毛坯重；riser 体积校核 = 铸件净重（Case 8 / §十一）',
     fn: () => {
       loadCube50();
+      proj.set('process.mcHotspot', 20, SRC.USER_OVERRIDE, CONF.USER_CONFIRMED);   // 299：NO_HOTSPOT 需人工 Mc
       proj.set('geometry.blankWeightKg', 1.2);    // 毛坯（含加工余量）
       const net = proj.getV('geometry.netWeightKg');   // 净重（STL 体积×固态密度）
       assert(Math.abs(net - 0.875) < 0.02, `净重 = STL 体积×固态密度（${net}）`);
@@ -259,6 +264,7 @@ export const tests = [
     name: '71.6-T8 Page2 完整展示 riser 结果 + 来源标注（76.txt 三）',
     fn: async () => {
       const { ctx } = loadCube50();
+      proj.set('process.mcHotspot', 20, SRC.USER_OVERRIDE, CONF.USER_CONFIRMED);   // 299：NO_HOTSPOT 需人工 Mc
       const R = runFixed();
       const { renderResultsCenter } = await import('../js/views/resultsCenter.js');
       const container = { innerHTML: '', querySelectorAll: () => [], querySelector: () => null, _nav: null };
@@ -272,11 +278,11 @@ export const tests = [
         'Page2 不得再显示旧体积验证/参考不足提示');
       assert(html.includes('实际') && html.includes('H/D（高度 / 直径）'), 'Page2 应显示实际 H/D');
       assert(html.includes(String(R.riser.D)) && html.includes(String(Math.round(R.riser.H))), 'Page2 含实际数值');
-      assert(html.includes('冒口结果来自现有冒口计算器'), 'Page2 明确注明结果出处');
+      assert(!html.includes('冒口结果来自现有冒口计算器'), '任务346：Page2 主界面不再直接展示结果来源技术说明');
       assert(html.includes('来源：') && /壁厚\/结构参考值|STL 热结检测|用户输入/.test(html), 'Page2 标注 Mc 来源');
       assert(html.includes('Campbell'), 'Campbell 布置提示保留');
       // 用户输入路径的来源标注
-      proj.set('process.wallHot', 18);
+      proj.set('process.mcHotspot', 18);
       const R2 = runFixed();
       const c2 = { innerHTML: '', querySelectorAll: () => [], querySelector: () => null };
       renderResultsCenter(c2, R2, { ctx, active: 'riser' });

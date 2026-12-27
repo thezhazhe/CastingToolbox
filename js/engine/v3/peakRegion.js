@@ -199,3 +199,69 @@ export function computeConfidence(normalizedM, prominence, region, modelVolume, 
   const confidence = Math.max(0, Math.min(1, w1 * sMod + w2 * prominence + w3 * sVol + w4 * stability));
   return { confidence, scores: { modulus: sMod, prominence, volume: sVol, stability } };
 }
+
+/**
+ * G1 均匀壁厚平台过滤（任务349 A-v2 / 任务350 正式实施；sync/sliced 共用纯函数）：
+ *   经验性几何厚度过滤，只做后处理验收过滤，不是凝固物理判断；不改变 M = min(V/A, d/3)、
+ *   V/A 口径、d 定义、Mc/M_design 定义或任何原阈值。
+ *   输入 peaks = globalNMS 后的候选峰（含 pt / M / ref / refField.R / ref.pts）。
+ *   判据（同时满足 → 过滤，reason='uniform_wall_plateau'）：
+ *     ① fracThin < uniformWallThinFracMax
+ *        fracThin = fraction(t < uniformWallThinLineRatio × p50)，t 取 coarse.thin.tArr 有效值（>0.05）
+ *     ② R_peak < uniformWallPeakRatioMax × p50，R_peak = refField.R[pt]
+ *   保守边界：coarse.thin.tArr 缺失、有效样本 < uniformWallMinSamples、p50 无效、
+ *   或 R_peak/位置无效 → 不过滤该峰/不启用（保持原结果）。
+ *   注意：不用峰点 thin.tArr[pt]——medial-axis 处射线可能跨空腔跳远（uniformTube y45 t≈90），
+ *   只用粗采样完整厚度分布的中位数与低尾。
+ * @returns {{kept:Array, suppressed:Array, stats:{active:boolean, samples:number, p50:number|null, thinLine:number|null, fracThin:number|null, reason:string|null, kept?:number, suppressed?:number}}}
+ *   suppressed 每项为可直接写入 audit 的字段（不含 hotspotId）：reason/M/prominence/pos/R/p50/ratio/fracThin/samples
+ */
+export function filterUniformWallPlateau(peaks, coarse, opts = {}) {
+  const o = { ...V3_DEFAULTS, ...opts };
+  const stats = { active: false, samples: 0, p50: null, thinLine: null, fracThin: null, reason: null };
+  const tArr = coarse?.thin?.tArr;
+  if (!Array.isArray(tArr) || !tArr.length) { stats.reason = 'missing_thin_tArr'; return { kept: peaks, suppressed: [], stats }; }
+  const vals = [];
+  for (let i = 0; i < tArr.length; i++) {
+    const t = tArr[i];
+    if (t !== null && t !== undefined && Number.isFinite(t) && t > 0.05) vals.push(t);
+  }
+  stats.samples = vals.length;
+  if (vals.length < o.uniformWallMinSamples) { stats.reason = 'insufficient_samples'; return { kept: peaks, suppressed: [], stats }; }
+  vals.sort((a, b) => a - b);
+  const p50 = vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.5))];
+  if (!(p50 > 0)) { stats.reason = 'invalid_p50'; return { kept: peaks, suppressed: [], stats }; }
+  const thinLine = o.uniformWallThinLineRatio * p50;
+  let thinCount = 0;
+  for (let i = 0; i < vals.length; i++) if (vals[i] < thinLine) thinCount++;
+  const fracThin = thinCount / vals.length;
+  stats.active = true; stats.p50 = p50; stats.thinLine = thinLine; stats.fracThin = fracThin;
+  // 主体存在显著更薄材料（薄壁/厚环对比）→ 不是均匀壁厚平台，保守跳过
+  if (!(fracThin < o.uniformWallThinFracMax)) {
+    stats.reason = 'has_thinner_body'; stats.kept = peaks.length; stats.suppressed = 0;
+    return { kept: peaks, suppressed: [], stats };
+  }
+  const kept = [], suppressed = [];
+  for (const p of peaks) {
+    const R = p?.refField?.R ? p.refField.R[p.pt] : null;
+    const pos = p?.ref?.pts ? p.ref.pts[p.pt] : null;
+    if (R === null || R === undefined || !Number.isFinite(R) || !pos) { kept.push(p); continue; }
+    const ratio = R / p50;
+    if (ratio < o.uniformWallPeakRatioMax) {
+      suppressed.push({
+        reason: 'uniform_wall_plateau',
+        M: p.M,
+        prominence: Number.isFinite(p.prominence) ? +p.prominence.toFixed(4) : null,
+        pos: pos.map(v => +v.toFixed(2)),
+        R: +R.toFixed(2),
+        p50: +p50.toFixed(2),
+        ratio: +ratio.toFixed(3),
+        fracThin: +fracThin.toFixed(5),
+        samples: vals.length,
+      });
+    } else kept.push(p);
+  }
+  stats.kept = kept.length; stats.suppressed = suppressed.length;
+  if (!suppressed.length) stats.reason = 'kept_all';
+  return { kept, suppressed, stats };
+}

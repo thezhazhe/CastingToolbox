@@ -121,7 +121,7 @@ export async function renderDefectFinder(container, calc) {
     const order = Object.fromEntries(DEFECT_CATEGORIES.map((c, i) => [c.id, i]));
     const sorted = query.trim() ? hits : hits.sort((a, b) =>
       (order[categoryOf(a.doc.id)] ?? 99) - (order[categoryOf(b.doc.id)] ?? 99) || a.doc.title.localeCompare(b.doc.title));
-    resultsEl.innerHTML = sorted.map(({ doc }) => {
+    resultsEl.innerHTML = sorted.map(({ doc, how }) => {
       const causes = Object.keys(doc.content?.priority_causes || {}).length || (doc.content?.causes || []).length;
       const prevents = (doc.content?.remedies || doc.content?.prevention || []).length;
       const sym = (doc.content?.symptoms || [])[0] || '';
@@ -131,7 +131,7 @@ export async function renderDefectFinder(container, calc) {
           <div class="kb-item-title">${esc(doc.title)}
             <span class="chip" style="margin-left:6px">${CAT_NAME(doc.id)}</span>${confText(doc.confidence)}</div>
           ${sym ? `<div class="kb-item-summary">典型现象：${esc(sym)}</div>` : ''}
-          <div class="kb-item-meta">${esc(doc.reference?.book || '')}${doc.reference?.chapter ? ` · ${esc(doc.reference.chapter)}` : ''} · 原因 ${causes} 条 · 对策 ${prevents} 条${doc.how ? ` · <span class="df-how">${esc(doc.how)}</span>` : ''}</div>
+          <div class="kb-item-meta">${esc(doc.reference?.book || '')}${doc.reference?.chapter ? ` · ${esc(doc.reference.chapter)}` : ''} · 原因 ${causes} 条 · 对策 ${prevents} 条${how ? ` · <span class="df-how">${esc(how)}</span>` : ''}</div>
         </div>
         <div class="kb-item-right"><span class="kb-arrow">›</span></div>
       </div>`;

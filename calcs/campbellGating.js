@@ -1,150 +1,110 @@
 // ============================================================
-// Campbell 浇注系统速算 · 纯计算模块（PHASE 65.1 V1 + 65.2 + 65.3）
+// Campbell 浇注系统速算 · 纯计算模块（V2.3.0 新算法，任务344）
 // ------------------------------------------------------------
-// V2.1 产品逻辑（259.txt）：
-//   500/1000 mm²/(kg/s) 经验规则 = 【主计算】方法，但输入使用**设计流量**：
-//   ṁ_design = ṁ_avg × 1.95（原著 13.7：几何 1.5 × 摩擦 1.3；原著称≈2 倍）
-// 主链：一模总重 W_total = 单件 × 一模件数
-//   → t(复用 CastingToolbox 冻结 calc_t, W=W_total)
-//   → ṁ_avg=W_total/t → ṁ_design=ṁ_avg×1.95 → A_total = ṁ_design × rule
-//   → 设计速度校验 v_design=Q/A vs 材料目标 → 超则自动放大
-//   → 固定基础比例 1:1:4（直浇道 : 横浇道 : 全部内浇口总面积）
-//   → 物理内浇口数 n_total = 内浇口数量(单件) × 一模件数；只用于 Ai = A_total / n_total
-// 几何输出：Sprue 圆形（目标 A/4）、Runner 矩形（基础目标 A/4，默认不含 ×1.2 弯角补偿）、
-//   缝隙式内浇口自动生成（厚度 ≤ 壁厚/2 → 长度）；5mm 取整后的实际面积/比例单独输出。
-// 方法隔离：本模块【不】使用 Ozan 71.47 阻流式 / fv / Hp / 传统比例预设——
-//   只复用 calc_t（t 模型）与 MATERIALS 液态密度（校验用）。
-// 证据纪律：材料速度区分 Campbell 明确 / Campbell 算例 / 用户确认 / 工程参考（文献）；
-//   全部 ENGINEERING_REFERENCE。
+// 主链（统一重量口径）：
+//   产品本体总重 W_product = 单件重量 × 型腔数
+//   → t = calc_t(mat, W_product, 主体壁厚)（始终只传产品本体重量）
+//   → 总重 W_total：
+//       · ratio（方式B）：产品重量占比 p = 产品重量 / (产品重量 + 冒口重量)
+//         W_total = W_product / p；反算冒口重量 W_riser = W_total − W_product
+//       · actual（方式A，设计中心默认）：读取已设计冒口的实际重量
+//         W_riser = 单套冒口重 × 型腔数；W_total = W_product + W_riser
+//     两种口径均不含直浇道/横浇道/内浇口。
+//   → 质量流率 ṁ = W_total / t
+//   → 总内浇口目标面积 G = K × W_total / t（K 为 mm²/(kg/s) 经验系数）
+//   → 目标比例 1:1:4（S 直浇道下口 = R 横浇道 = G/4；全部内浇口合计 = G）
+//   → 几何取整与顶部 1.20 面积关系（项目设计规则）
+//   → 实际面积/实际比例/最终速度 v = 1000 × ṁ / (ρ × G_actual)
+// 速度只做最终显示，不参与面积二次修正；无速度校验/无自动放大。
+// 直浇道长条形：内部固定 4:1 工程默认、最小厚度 5mm、底部 1mm 向上取整、宽度按面积反算；
+//   用户可手动指定厚度（≥5mm）；圆形保持原有 5mm 取整逻辑。
+// 上述 4:1/5mm/100mm 等为软件工程默认/参考，不是 Campbell 原著统一规定。
 // ============================================================
 import { calc_t, MATERIALS } from './gating.js';
+import {
+  ceil5, ceil1, sprueCircular, resolveShapeLink, buildSprueGeometry, buildRunnerGeometry,
+  buildIngateGeometry, ingateThicknessAuto, TOP_BOTTOM_RATIO,
+  SLOT_ASPECT_INTERNAL, SPRUE_MIN_THICKNESS, SPRUE_MAX_THICKNESS,
+  INGATE_MIN_THICKNESS, INGATE_MAX_THICKNESS,
+} from './campbellGeometry.js';
 
-/** 液态密度（企业 Excel 口径，g/cm³ = kg/dm³；与 gating 同源，校验 v 用） */
+export {
+  ceil5, ceil1, sprueCircular, TOP_BOTTOM_RATIO, SLOT_ASPECT_INTERNAL, SLOT_ASPECT_DEFAULT,
+  SPRUE_MIN_THICKNESS, SPRUE_MAX_THICKNESS, INGATE_MIN_THICKNESS,
+} from './campbellGeometry.js';
+
+/** 液态密度（企业 Excel 口径，g/cm³ = kg/dm³；与 gating 同源） */
 export const RHO_LIQUID = MATERIALS;
 
-/** Campbell 500/1000 经验规则材料映射（V1 主方法系数）；未知材料 fallback 500（保守侧，速度校验会兜底放大） */
+/** Campbell 500/1000 经验规则材料映射（V1 主方法系数）；未知材料 fallback 500 */
 export const CAMPBELL_RULE_MM2_PER_KGS = {
   '灰铁(HT)': 500, '球铁(QT)': 500, '铸钢(ZG)': 500, '铜合金(Cu)': 500, '铝合金(Al)': 1000,
 };
 export const RULE_GROUP = { '灰铁(HT)': '重合金', '球铁(QT)': '重合金', '铸钢(ZG)': '重合金', '铜合金(Cu)': '重合金', '铝合金(Al)': '轻合金' };
 
+/** 产品重量占比默认值（0~1）：产品重量 / (产品重量 + 冒口重量)；不含浇道 */
+export const CAMPBELL_PRODUCT_RATIO_DEFAULT = {
+  '灰铁(HT)': 0.80, '球铁(QT)': 0.70, '铝合金(Al)': 0.70, '铜合金(Cu)': 0.67, '铸钢(ZG)': 0.63,
+};
+
 /** 总内浇口数量上限（单件口数 × 一模件数）；超限视为输入非法 */
 export const MAX_TOTAL_GATES = 256;
 
-/** 设计流量近似系数：原著 13.7 的几何 1.5 × 摩擦 1.3 ≈ 1.95（原著称"几乎恰好是 2 倍"） */
-export const DESIGN_FLOW_FACTOR = 1.95;
-
-/** 固定基础面积比例（直浇道 : 横浇道 : 全部内浇口总面积）；物理口数不参与此比例 */
+/** 固定面积比例（直浇道下口 : 横浇道 : 全部内浇口总面积） */
 export const BASE_RATIO = { sprue: 1, runner: 1, gate: 4 };
 
-/**
- * Campbell 目标进浇速度表（V1 定稿；全部 ENGINEERING_REFERENCE）
- * prov: 'user' 用户确认 / 'campbell' Campbell 明确 / 'campbell-example' Campbell 算例 / 'reference' 工程参考（文献）
- */
-export const CAMPBELL_GATE_SPEED = {
-  '灰铁(HT)': {
-    v: 1.0, prov: 'user',
-    provLabel: '用户/项目确认设定',
-    provNote: 'V1 确认的工程设定（灰铁 1.0 m/s；与工具自身浇注目标 V_TARGET 灰铁 1.0 一致）。Campbell 原书仅给高密度合金临界速度 ≈0.4 m/s（表 2.2/10.2）——1.0 属项目口径，非 Campbell 原值。',
-  },
-  '球铁(QT)': {
-    v: 0.5, prov: 'user',
-    provLabel: '用户/项目确认设定',
-    provNote: 'V1 确认的工程设定（球铁 0.5 m/s）。Campbell 原书未给球铁专门速度值；球铁（加镁）属成膜敏感合金，从严取 0.5（临界 ≈0.4 同高密度族）。',
-  },
-  '铝合金(Al)': {
-    v: 0.5, prov: 'campbell',
-    provLabel: 'Campbell 明确',
-    provNote: 'Campbell 明确：铝合金临界速度 ≈0.5 m/s（10.2 规则 2）；>1.2 m/s 似乎总会带来问题（12.4.3）；作者自用 ≤1.0、绝不超过 1.2。V1 取 0.5 安全线。',
-  },
-  '铸钢(ZG)': {
-    v: 0.5, prov: 'campbell-example',
-    provLabel: 'Campbell 算例目标',
-    provNote: 'Campbell 原书无"设计目标速度"表，高密度合金（铁/钢/铜）临界 ≈0.4 m/s（表 2.2 Fe 0.45）；13.11 钢铸件算例以 0.5 m/s 为设计目标。V1 取 0.5；合金化/高强钢或敏感件建议按 0.4 从严。',
-  },
-  '铜合金(Cu)': {
-    v: 0.5, prov: 'reference',
-    provLabel: '工程参考（文献/行业）',
-    provNote: '工程参考值：Cu-base 合金常用约 0.5 m/s 作为临界/控制速度（文献；铜铸件研究采用 ≤0.5 m/s 作内浇口控制条件）。Campbell 原书把铜归入高密度族（临界 ≈0.4），未单列铜合金设计速度——0.5 为工程参考定稿值，非标准条文、非唯一标准值。',
-  },
-};
+const EPS = 1e-9;
+const numTxt = (v, d = 3) => parseFloat(Number(v).toFixed(d)).toString();
 
-/** 方形/缝隙参考：按 5mm 网格向上取整 */
-export const ceil5 = (x) => Math.ceil(x / 5) * 5;
-const round5 = (x) => Math.round(x / 5) * 5;
-
-/**
- * 速度校验 + 自动纠偏（内部工程校验；导出供单元直测与调试）
- * v = Q/A = 1000·ṁ/(ρ·A)（ṁ kg/s、ρ g/cm³、A mm² → m/s）
- */
-export function velocityCheckSizing(A0mm2, mdot, rho, vTarget) {
-  const vActual0 = 1000 * mdot / (rho * A0mm2);
-  if (vActual0 <= vTarget + 1e-9) {
-    return { A_mm2: A0mm2, adjusted: false, vActual: vActual0, ok: true };
+function buildThicknessState(t, source, localWall) {
+  const half = localWall / 2;
+  const thinWall = localWall <= 4 + EPS;
+  const warnings = [];
+  let status, halfRuleSatisfied;
+  if (Math.abs(t - half) <= EPS) { status = 'AT_HALF_LIMIT'; halfRuleSatisfied = true; }
+  else if (t < half - EPS) { status = 'HALF_OK'; halfRuleSatisfied = true; }
+  else if (source === 'user') {
+    status = 'MANUAL_EXCEEDS_HALF'; halfRuleSatisfied = false;
+    warnings.push(`内浇口厚度 ${numTxt(t)} mm 超过局部壁厚一半（${numTxt(half)} mm），可能形成内浇口下热节；建议 ≤ 半壁厚或复核。`);
+  } else {
+    status = 'MIN3_EXCEEDS_HALF'; halfRuleSatisfied = false;
+    warnings.push(`受3mm最小尺寸限制，未满足通常小于半壁厚的条件（当前内浇口厚度 ${numTxt(t)} mm，大于局部壁厚一半 ${numTxt(half)} mm）。`);
   }
-  const A_mm2 = ceil5(1000 * mdot / (rho * vTarget));
-  const vActual = 1000 * mdot / (rho * A_mm2);
-  return { A_mm2, adjusted: true, vActual, ok: vActual <= vTarget + 1e-9 };
-}
-
-/** Sprue（直浇道底部）圆形：由面积给直径（≥ 所需面积，5mm 网格） */
-export function sprueCircular(area) {
-  const d = Math.max(5, ceil5(Math.sqrt(4 * area / Math.PI)));
-  return { d, area: Math.PI * d * d / 4 };
-}
-
-/** Runner（横浇道）矩形：近方但非正方（长 > 高，比例错开），面积 ≥ 所需 */
-export function runnerRect(area) {
-  let h = Math.max(5, round5(Math.sqrt(area)));
-  let l = 0;
-  for (let i = 0; i < 8; i++) {
-    l = Math.max(5, ceil5(area / h));
-    if (l > h) break;
-    h = Math.max(5, h - 5);   // 首次接近正方则压低高度让长边出来
-    l = Math.max(5, ceil5(area / h));
-    if (l > h) break;
+  let thinCode = 'THIN_WALL_NONE';
+  if (thinWall) {
+    if (t < localWall - EPS) {
+      thinCode = 'INGATE_THIN_WALL_BELOW_WALL';
+      warnings.push(`局部壁厚 ≤4mm：原著薄壁例外建议内浇口不宜薄于局部壁厚；当前厚度 ${numTxt(t)} mm 小于局部壁厚 ${numTxt(localWall)} mm，请复核（可手动加大厚度或确认工艺）。`);
+    } else if (Math.abs(t - localWall) <= EPS) {
+      thinCode = 'INGATE_THIN_WALL_EQUAL_WALL';
+      warnings.push(`局部壁厚 ≤4mm：当前内浇口厚度等于局部壁厚 ${numTxt(localWall)} mm（原著允许薄壁内浇口等于壁厚），请确认补缩/充型条件。`);
+    } else {
+      thinCode = 'INGATE_THIN_WALL_EXCEEDS_WALL';
+      warnings.push(`局部壁厚过小（≤4mm）：当前厚度 ${numTxt(t)} mm 已达到/超过局部壁厚 ${numTxt(localWall)} mm；请按原著薄壁例外复核浇口形式，不宜继续机械缩小。`);
+    }
   }
-  if (l < h) { const t = l; l = h; h = t; }
-  return { l, h, area: l * h };
+  return { status, halfRuleSatisfied, thinWall, thinCode, warnings };
 }
 
 /**
- * Runner 自定义高度（用户可改）：h 给定 → 长度 l = ⌈面积/高⌉（5mm 网格）。
- * 因 l 向上取整到 5mm 网格，实际面积恒 ≥ 参考面积（不存在"面积不足"分支）；
- * 该函数只返回中性几何标记 lengthBelowHeight（长 < 高，供 UI 提示）。
+ * 主计算（纯函数）。
+ * @param {object} input
+ *   mat 材料；weightKg 单件产品重量 kg；wallMm 主体（代表性）壁厚 mm（仅用于 calc_t）；
+ *   cavity 一模件数；gateCount 单件物理内浇口数；productRatio 产品重量占比 0~1（缺省=材料默认；仅 ratio 模式）；
+ *   weightMode 'ratio'（方式B，默认保持独立工具/旧调用）|'actual'（方式A，实际冒口重量）；
+ *   riserWeightPerSetKg actual 模式必填：单套（每腔）冒口实际重量合计 kg；
+ *   gateThickness 内浇口手动厚度 mm（缺省/空=自动 max(3, 局部壁厚/2)）；
+ *   localWallMm 内浇口连接处局部壁厚 mm（必填）；
+ *   sprueShape 'slot'|'circle'（默认 slot）；runnerShapeSelection ''（跟随）|'flat'|'circle'；
+ *   sprueThickness 长条形手动厚度 mm（缺省/空=自动内部4:1；≥5 且 ≤上限；圆形忽略）；
+ *   rho 可选液态密度覆盖。
+ *   注：sprueAspectRatio 旧入参已删除（多余键自动忽略，不再校验/传参）。
  */
-export function runnerRectByH(area, h) {
-  const hh = Math.max(1, Math.round(h));
-  const l = Math.max(5, ceil5(area / hh));
-  const areaAct = hh * l;
-  return { l, h: hh, area: areaAct, lengthBelowHeight: l < hh, minL: 5, lFromArea: Math.ceil(area / hh) };
-}
-
-/**
- * 注意：原著 p.543/p.585 存在约 20% 弯角摩擦的可选补偿（×1.2），但按 V2.1
- * 产品决策**默认不启用**，也不并入基础 1:1:4；知识库保留该工程概念说明。
- */
-
-/**
- * 缝隙式内浇口几何：由【单口面积 Ai】与【用户可改厚度 thickness】求长度。
- * 规则：厚度 ≤ 壁厚/2（默认 ⌊壁厚/2⌋）；用户可自行改大/改小（超半壁时 warn）。
- * @returns {{thickness:number, l:number, area:number, overThin:boolean, minT:number}|null}
- */
-export function slotGeometry(Ai, thickness, wall) {
-  if (!Number.isFinite(thickness) || !(thickness > 0)) return null;
-  const minT = Math.max(1, Math.floor(wall / 2));
-  const l = Math.max(5, ceil5(Ai / thickness));
-  return { thickness, l, area: thickness * l, overThin: thickness > wall / 2 + 1e-9, minT };
-}
-
-/**
- * 主计算（纯函数）：
- * @param {{mat?:string, weightKg:number, wallMm:number, cavity?:number, gateCount?:number, gateThickness?:number, runnerH?:number}} input
- *   weightKg 单件重量（不含浇冒口含余量）；cavity 一模件数（≥1）；gateCount 单件内浇口数量；
- *   gateThickness 内浇口厚度（mm，可改）；runnerH 横浇道高度（mm，可改）
- */
-export function runCampbellGating({ mat = '灰铁(HT)', weightKg, wallMm, cavity = 1, gateCount = 4, gateThickness, runnerH } = {}) {
-  const sp = CAMPBELL_GATE_SPEED[mat] || CAMPBELL_GATE_SPEED['灰铁(HT)'];
+export function runCampbellGating({
+  mat = '灰铁(HT)', weightKg, wallMm, cavity = 1, gateCount = 4,
+  productRatio, weightMode = 'ratio', riserWeightPerSetKg, gateThickness, localWallMm,
+  sprueShape = 'slot', runnerShape, runnerShapeSelection, sprueThickness, rho,
+} = {}) {
   const ruleMM2 = CAMPBELL_RULE_MM2_PER_KGS[mat] ?? 500;
   const W1 = Number(weightKg);
   const wall = Number(wallMm);
@@ -154,73 +114,191 @@ export function runCampbellGating({ mat = '灰铁(HT)', weightKg, wallMm, cavity
   if (!(W1 > 0) || !(wall > 0)) return null;
   if (!Number.isInteger(cav) || cav < 1 || cav > 64) return null;
   if (!Number.isInteger(nPer) || nPer < 1 || nPer > 64) return null;
-  const nTotal = cav * nPer;                       // 物理内浇口数：只分配单口面积
+  const nTotal = cav * nPer;
   if (nTotal > MAX_TOTAL_GATES) return null;
 
-  const Wtotal = W1 * cav;                         // 一模总铸件重量（含各件）
-  const pourTime = calc_t(mat, Wtotal, wall);      // 复用冻结浇注时间模型（W = 一模总重）
+  const modeIn = weightMode === undefined || weightMode === null || weightMode === '' ? 'ratio' : weightMode;
+  if (modeIn !== 'ratio' && modeIn !== 'actual') return null;
+
+  // ── 重量口径：W_product 始终为整模产品本体总重 ──
+  const defaultRatio = CAMPBELL_PRODUCT_RATIO_DEFAULT[mat] ?? CAMPBELL_PRODUCT_RATIO_DEFAULT['灰铁(HT)'];
+  const Wproduct = W1 * cav;                       // 一模产品本体总重（kg）
+  let Wtotal, Wriser, ratioUsed, productRatioIsDefault, productRatioEquivalent = false;
+  let riserWeightPerSetUsed, riserWeightMoldUsed;
+  if (modeIn === 'actual') {
+    // 方式A：读取当前冒口设计结果的实际重量（单套 × 型腔数；不含浇道）
+    const perSet = (riserWeightPerSetKg === undefined || riserWeightPerSetKg === null || riserWeightPerSetKg === '')
+      ? NaN : Number(riserWeightPerSetKg);
+    if (!Number.isFinite(perSet) || perSet < 0) return null;
+    riserWeightPerSetUsed = perSet;
+    riserWeightMoldUsed = perSet * cav;
+    Wtotal = Wproduct + riserWeightMoldUsed;
+    if (!(Wtotal > 0)) return null;
+    Wriser = riserWeightMoldUsed;
+    ratioUsed = Wproduct / Wtotal;                 // 等效占比（仅信息字段，不参与 W_total 估算）
+    productRatioIsDefault = false;
+    productRatioEquivalent = true;
+  } else {
+    const ratio = (productRatio === undefined || productRatio === null || productRatio === '')
+      ? defaultRatio : Number(productRatio);
+    if (!Number.isFinite(ratio) || !(ratio > 0) || ratio > 1 + EPS) return null;
+    ratioUsed = Math.min(1, ratio);
+    Wtotal = Wproduct / ratioUsed;                 // 产品 + 冒口总重（kg，不含浇道）
+    Wriser = Wtotal - Wproduct;                    // 反算冒口重量（kg）
+    riserWeightMoldUsed = Wriser;
+    riserWeightPerSetUsed = Wriser / cav;
+    productRatioIsDefault = productRatio === undefined || productRatio === null || productRatio === '';
+  }
+
+  // ── 浇注时间：始终按产品本体重量计算 ──
+  const pourTime = calc_t(mat, Wproduct, wall);
   if (!(pourTime > 0)) return null;
 
-  const mdot = Wtotal / pourTime;                  // kg/s 平均质量流率（一模）
-  const mdotDesign = mdot * DESIGN_FLOW_FACTOR;    // 原著 13.7：设计 ≈ 平均 × 1.5 × 1.3
-  // ── 主方法：Campbell 500/1000 经验规则，使用设计流量 ──
-  const A0_mm2 = mdotDesign * ruleMM2;             // 总内浇口目标面积（设计流量）
+  // ── 面积：G = K × W_total / t ──
+  const mdot = Wtotal / pourTime;                  // kg/s
+  const G_theory = ruleMM2 * mdot;                 // mm²
+  if (!(G_theory > 0)) return null;
 
-  // ── 速度校验：设计速度 vs 材料目标（限值/系数均不改）──
-  const rho = (MATERIALS[mat] || MATERIALS['灰铁(HT)']).rho;
-  const vTarget = sp.v;
-  const { A_mm2, adjusted, vActual: vDesign, ok: velocityOk } = velocityCheckSizing(A0_mm2, mdotDesign, rho, vTarget);
-  const vAvg = vDesign / DESIGN_FLOW_FACTOR;       // 仅供显示参考
+  // ── 密度（当前生效液态密度）──
+  const hasRhoOverride = rho !== undefined && rho !== null && rho !== '';
+  const rhoNum = Number(rho);
+  if (hasRhoOverride && (!Number.isFinite(rhoNum) || !(rhoNum > 0))) return null;
+  const rhoUsed = hasRhoOverride ? rhoNum : (MATERIALS[mat] || MATERIALS['灰铁(HT)']).rho;
 
-  // ── 固定基础比例 1:1:4：物理口数只分配单口面积 ──
-  const A_gate_single_target = A_mm2 / nTotal;
-  const Ai = A_gate_single_target;                 // 兼容旧字段名
-  const A_sprue_target = A_mm2 / BASE_RATIO.gate;
-  const A_runner_base_target = A_sprue_target * BASE_RATIO.runner; // 默认无 ×1.2 弯角补偿
-  const squareEdge = ceil5(Math.sqrt(Ai));
-
-  // ── 几何（保持 5mm 取整；实际面积 ≥ 目标面积）──
-  const slotDef = slotGeometry(Ai, gateThickness != null ? gateThickness : Math.max(1, Math.floor(wall / 2)), wall);
-  const slot = slotDef || null;
-  const sprue = sprueCircular(A_sprue_target);
-  // 实际几何基准：base 目标与直浇道实际面积取大，避免 5mm 取整后横浇道反而小于直浇道
-  const A_runner_geom_target = Math.max(A_runner_base_target, sprue.area);
-  const runnerAuto = runnerRect(A_runner_geom_target);
-  let runner, runnerCustom = false;
-  if (runnerH != null && Number.isFinite(Number(runnerH)) && Number(runnerH) > 0) {
-    runner = runnerRectByH(A_runner_geom_target, Number(runnerH));
-    runnerCustom = true;
-  } else {
-    runner = runnerAuto;
+  // ── 局部壁厚 / 内浇口厚度 ──
+  const localWall = Number(localWallMm);
+  if (!Number.isFinite(localWall) || !(localWall > 0)) return null;
+  const thicknessAuto = ingateThicknessAuto(localWall);
+  let thicknessUsed = thicknessAuto;
+  let thicknessSource = 'auto';
+  if (gateThickness !== undefined && gateThickness !== null && gateThickness !== '') {
+    const gt = Number(gateThickness);
+    if (!Number.isFinite(gt) || gt < INGATE_MIN_THICKNESS - EPS || gt > INGATE_MAX_THICKNESS + EPS) return null;
+    thicknessUsed = gt;
+    thicknessSource = 'user';
   }
-  const gateActualTotal = slot ? slot.area * nTotal : null;
-  const ratioActual = slot
-    ? `1 : ${(runner.area / sprue.area).toFixed(2)} : ${(gateActualTotal / sprue.area).toFixed(2)}`
-    : null;
+  const thkState = buildThicknessState(thicknessUsed, thicknessSource, localWall);
+
+  // ── 形状联动 ──
+  const shapeInput = sprueShape === undefined || sprueShape === null || sprueShape === '' ? 'slot' : sprueShape;
+  if (shapeInput !== 'slot' && shapeInput !== 'circle') return null;
+  const selInput = runnerShapeSelection !== undefined ? runnerShapeSelection : (runnerShape === undefined || runnerShape === null ? '' : runnerShape);
+  if (selInput !== '' && selInput !== 'flat' && selInput !== 'circle') return null;
+  const link = resolveShapeLink(shapeInput, selInput);
+
+  // ── 1:1:4 目标与几何 ──
+  const A_sprue_target = G_theory / BASE_RATIO.gate;      // 直浇道下口目标 S=G/4
+  const A_runner_base_target = A_sprue_target * BASE_RATIO.runner; // 横浇道目标 R=S=G/4
+  let sprue;
+  try {
+    // 长条形手动厚度（仅 slot 消费；圆形保持原有 5mm 逻辑，忽略手动厚度/残留宽度比）
+    let spThk;
+    if (link.sprueShape === 'slot' && sprueThickness !== undefined && sprueThickness !== null && sprueThickness !== '') {
+      const n = Number(sprueThickness);
+      if (!Number.isFinite(n) || n < SPRUE_MIN_THICKNESS - EPS || n > SPRUE_MAX_THICKNESS + EPS) return null;
+      spThk = n;
+    }
+    sprue = buildSprueGeometry({ targetArea: A_sprue_target, shape: link.sprueShape, thickness: spThk });
+  } catch (e) { sprue = null; }
+  if (!sprue) return null;
+  const S_act = sprue.bottom.areaActual;
+  // 横浇道以直浇道下口实际面积为基准（保证实际 R ≥ S；目标仍为 1:1）
+  const runner = buildRunnerGeometry({ targetArea: S_act, shape: link.runnerShape });
+  if (!runner) return null;
+  const R_act = runner.area;
+  // 内浇口目标总面积 = 4 × S_act（≥ 4×G/4 = G，结构性保证实际 G ≥ 理论需求且 N≥4）
+  const gateTotalTarget = S_act * BASE_RATIO.gate;
+  const ing = buildIngateGeometry({ totalTargetArea: gateTotalTarget, nTotal, thickness: thicknessUsed, localWallMm: localWall });
+  if (!ing) return null;
+  const G_actual = ing.totalActual;
+  if (!(G_actual >= G_theory - EPS) || !(S_act >= A_sprue_target - EPS) || !(R_act >= A_runner_base_target - EPS)) return null;
+
+  const ratioActual = `1 : ${(R_act / S_act).toFixed(2)} : ${(G_actual / S_act).toFixed(2)}`;
+
+  // ── 最终速度：使用最终实际内浇口总面积 G_actual（不参与面积修正）──
+  const vFinal = 1000 * mdot / (rhoUsed * G_actual);
+
+  const sprueDisp = sprue.shape === 'slot'
+    ? `底部 ${numTxt(sprue.bottom.width)}×${numTxt(sprue.bottom.thickness)} mm，顶部 ${numTxt(sprue.top.width)}×${numTxt(sprue.top.thickness)} mm`
+    : `底部 ⌀${numTxt(sprue.bottom.diameter)} mm，顶部 ⌀${numTxt(sprue.top.diameter)} mm`;
+  const runnerDisp = runner.shape === 'flat'
+    ? `上底 ${runner.top} mm / 下底 ${runner.bottom} mm / 高 ${runner.height} mm`
+    : `⌀${runner.diameter} mm`;
+
+  const weightSteps = modeIn === 'actual'
+    ? [
+        { step: `产品本体总重 W_product = 单件 ${W1} kg × ${cav} 件`, value: Wproduct, unit: 'kg' },
+        { step: `冒口实际重量 W_riser（单套 ${numTxt(riserWeightPerSetUsed, 4)} kg × ${cav} 件，取当前冒口设计结果）`, value: Wriser, unit: 'kg' },
+        { step: '产品+冒口总重 W_total = W_product + W_riser（实际冒口重量口径，不含浇道）', value: Wtotal, unit: 'kg' },
+      ]
+    : [
+        { step: `产品本体总重 W_product = 单件 ${W1} kg × ${cav} 件`, value: Wproduct, unit: 'kg' },
+        { step: `产品重量占比 p = ${numTxt(ratioUsed * 100, 2)}%（产品 / (产品+冒口)）`, value: ratioUsed * 100, unit: '%' },
+        { step: '产品+冒口总重 W_total = W_product ÷ p', value: Wtotal, unit: 'kg' },
+        { step: '反算冒口重量 W_riser = W_total − W_product', value: Wriser, unit: 'kg' },
+      ];
+
+  const process = [
+    ...weightSteps,
+    { step: '浇注时间 t = calc_t(mat, W_product, 主体壁厚)', value: pourTime, unit: 's' },
+    { step: '质量流率 ṁ = W_total ÷ t', value: mdot, unit: 'kg/s' },
+    { step: `Campbell 经验规则 G = ${ruleMM2} × ṁ（${RULE_GROUP[mat] || '重合金'}）`, value: G_theory, unit: 'mm²（目标）' },
+    { step: `目标比例 1:1:4：S=G/4=${numTxt(A_sprue_target, 1)} mm²，R=S`, value: A_sprue_target, unit: 'mm²' },
+    { step: `直浇道实际（${sprue.shape === 'slot' ? '长条形' : '圆形'}，顶部=底部×1.20）：${sprueDisp}`, value: S_act, unit: 'mm²（实际）' },
+    { step: `横浇道实际（${runner.shape === 'flat' ? '扁梯形' : '圆形'}）：${runnerDisp}`, value: R_act, unit: 'mm²（实际）' },
+    { step: `内浇口实际：${nTotal} 口 × 厚 ${numTxt(ing.thickness)} × 长 ${ing.length} mm`, value: G_actual, unit: 'mm²（实际）' },
+    { step: `最终速度 v = 1000 × ṁ ÷ (ρ × G_actual)，ρ=${numTxt(rhoUsed, 3)} g/cm³`, value: vFinal, unit: 'm/s' },
+  ];
 
   return {
-    // 用户结果
-    mat, pourTime, mdot, mdotDesign, designFactor: DESIGN_FLOW_FACTOR, Wtotal, wall,
-    cavity: cav, gateCount: nPer, nTotal,
-    A0_mm2, A_mm2, Ai, A_gate_single_target,
-    A_sprue_target, A_runner_base_target, A_runner_geom_target,
-    runnerBendCompensation: false, runnerBendFactor: 1.0,
-    ratio: '1:1:4', ratioActual,
-    sprue, runner, slot, squareEdge,
-    runnerAutoH: runnerAuto.h, runnerCustom, gateActualTotal,
-    velocityOk, adjusted, vDesign, vAvg,
+    mat,
+    // 重量口径
+    weightKg: W1, cavity: cav, gateCount: nPer, nTotal,
+    weightMode: modeIn,
+    riserWeightSource: modeIn === 'actual' ? 'riser-result' : 'product-ratio',
+    riserWeightPerSetKg: riserWeightPerSetUsed,
+    riserWeightMoldKg: riserWeightMoldUsed,
+    productRatio: ratioUsed, productRatioPct: ratioUsed * 100,
+    productRatioDefault: defaultRatio, productRatioIsDefault,
+    productRatioEquivalent,
+    Wproduct, Wtotal, Wriser,
+    pourTime,
+    mdot,
     ruleMM2, ruleGroup: RULE_GROUP[mat] || '重合金',
-    v: vTarget, prov: sp.prov, provLabel: sp.provLabel, provNote: sp.provNote,
-    process: [
-      { step: `一模总重 W = 单件 ${W1}kg × ${cav} 件`, value: Wtotal, unit: 'kg' },
-      { step: '浇注时间（复用 gating.calc_t，W=一模总重）', value: pourTime, unit: 's' },
-      { step: '平均质量流率 ṁ_avg = W / t', value: mdot, unit: 'kg/s' },
-      { step: '设计质量流率 ṁ_design = ṁ_avg × 1.95（原著 13.7：1.5×1.3）', value: mdotDesign, unit: 'kg/s' },
-      { step: `Campbell 经验法 A_target = ṁ_design × ${ruleMM2}（${RULE_GROUP[mat] || '重合金'}）`, value: A0_mm2, unit: 'mm²（目标）' },
-      { step: `设计速度校验 v_design = Q/A vs 目标 ${vTarget.toFixed(1)} m/s`, pass: velocityOk && !adjusted },
-      ...(adjusted ? [{ step: '超目标 → 自动放大至满足设计速度', value: A_mm2, unit: 'mm²（最终）' }] : []),
-      { step: `物理内浇口数 = 单件 ${nPer} 口 × ${cav} 件 = ${nTotal}；单口目标面积 = 总面积 ÷ ${nTotal}`, value: Ai, unit: 'mm²/口' },
-      { step: '固定基础比例 1:1:4（直浇道 : 横浇道 : 全部内浇口总面积）', pass: true },
-    ],
+    // 面积
+    G_theory_mm2: G_theory, G_actual_mm2: G_actual,
+    A0_mm2: G_theory, A_mm2: G_theory,          // 兼容旧字段名：G 理论目标（无速度放大）
+    A_sprue_target, A_runner_base_target, A_runner_geom_target: S_act,
+    A_gate_single_target: ing.singleTarget, Ai: ing.singleTarget,
+    gateTotalTarget,
+    ratio: '1:1:4', ratioActual,
+    // 几何
+    sprue, runner,
+    slot: {
+      thickness: ing.thickness, thicknessAuto, thicknessSource,
+      localWallMm: localWall,
+      l: ing.length, length: ing.length, area: ing.singleActual,
+      overThin: thkState.halfRuleSatisfied === false,
+      minT: INGATE_MIN_THICKNESS,
+      status: thkState.status, halfRuleSatisfied: thkState.halfRuleSatisfied,
+      halfWallLimit: localWall / 2,
+      thinWall: { applicable: thkState.thinWall, code: thkState.thinCode },
+      warnings: thkState.warnings,
+    },
+    gateActualTotal: G_actual,
+    // 形状联动
+    sprueShape: link.sprueShape,
+    runnerShapeSelection: link.runnerShapeSelection,
+    runnerShape: link.runnerShape,
+    runnerFollowActive: link.runnerFollowActive,
+    runnerShapeSource: link.runnerShapeSource,
+    runnerFollowBroken: link.runnerFollowBroken,
+    shapeMismatch: link.mismatch,
+    // 速度（仅显示，不做校验/放大）
+    rhoUsed,
+    v: vFinal,
+    // 兼容/展示辅助（不再有速度校验字段）
+    wall: wall,
+    process,
   };
 }

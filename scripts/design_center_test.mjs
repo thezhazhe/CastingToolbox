@@ -188,17 +188,22 @@ try {
     await evalJs(`!document.querySelector('#dc_m_gt2') && !document.querySelector('#dc_m_gc2')`), '');
   check('「替换 STL」已改名「导入 STL」', await evalJs(`document.querySelector('#dc_replaceStl')?.textContent.includes('导入 STL') || false`));
 
-  // 7. 热结分析（cube50 均匀实心 → NO_HOTSPOT；Mc 兜底 主体壁厚/2 = 25 仍自动写入冒口参数）
+  // 7. 热结分析（cube50 均匀实心 → NO_HOTSPOT；299：不再自动作为冒口 Mc）
   const hsTxt = await evalJs(`document.querySelector('#dc_resultActive')?.textContent.includes('Hotspot 状态 / 置信度') || false`);
   const hsNoHot = await evalJs(`document.querySelector('#dc_hsBadge')?.textContent.includes('未检出热结') || false`);
-  // 145：Mc 不再有输入框 ⇒ 直接查"无热结时 Mc 兜底 = 主体壁厚 / 2"这条计算链的结果
-  const mcAuto = await evalJs(`(async () => { const p = await import('/js/model/CastingProject.js'); return p.getV('process.wallHot'); })()`);
+  // wallHot 仍作为结构参考（chill 用），但不得再作为 riser 的自动 Mc；mcHotspot 应为空。
+  const mcAuto = await evalJs(`(async () => { const p = await import('/js/model/CastingProject.js');
+    return JSON.stringify({ wallHot: p.getV('process.wallHot'), mcHotspot: p.getV('process.mcHotspot'),
+      mcSrc: p.get('process.mcHotspot')?.src, ov: document.querySelector('#dc_overview')?.textContent || '' }); })()`);
+  const mcObj = JSON.parse(mcAuto);
   check('① 概览含热点/模型信息（原「模型信息」面板已并入）', await evalJs(`(() => { const t = document.querySelector('#dc_overview')?.textContent || ''; return t.includes('热结数量') && t.includes('外形尺寸') && t.includes('表面积'); })()`));
   check('概览自动值为只读展示（145：不再指向任何"去修改"的参数入口）',
     await evalJs(`(() => { const t = document.querySelector('#dc_overview')?.textContent || '';
       return t.includes('由 STL 自动识别') && t.includes('只读'); })()`), '');
   check('cube50 均匀实心 → 热结状态条如实（未检出，不冒充有热结）', hsNoHot);
-  check('Mc 兜底：无热结时 wallHot = 主体壁厚/2 = 25 自动写入项目', Math.abs(parseFloat(mcAuto) - 25) < 3, mcAuto);
+  check('299：无热结不自动写 Mc；wallHot 仍保留为结构参考，mcHotspot 为空', mcObj.mcHotspot === 0 && mcObj.mcSrc === 'DEFAULT' && Math.abs(mcObj.wallHot - 25) < 3, JSON.stringify(mcObj));
+  check('299：概览不再把 wallHot 显示为最大热结 Mc，而提示需人工填写',
+    mcObj.ov.includes('需人工填写'), mcObj.ov.slice(0, 120));
 
   /* 7.4 布局（命令文件：3D 主视图 70% + 右侧 Analysis Panel 30%；在手动模式前检查——手动模式会隐藏 3D）
 

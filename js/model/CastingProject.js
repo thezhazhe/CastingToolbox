@@ -65,7 +65,7 @@ export function defaultProject() {
       linearShrinkage: P('', SRC.DEFAULT, CONF.LOW, true),         // 线收缩率
       yieldMin: P(65, SRC.DEFAULT, CONF.MEDIUM, true),             // 出品率区间（材料推荐）
       yieldMax: P(85, SRC.DEFAULT, CONF.MEDIUM, true),
-      yieldSug: P(75, SRC.DEFAULT, CONF.MEDIUM, true),
+      yieldSug: P(80, SRC.DEFAULT, CONF.MEDIUM, true),   // 灰铁默认（V2.3.0 任务343：75→80；其余材料见 calcs/gating.js）
     },
     production: {
       qty: P(1000, SRC.USER_INPUT, CONF.USER_CONFIRMED, true),     // 目标产量 件
@@ -83,12 +83,12 @@ export function defaultProject() {
       pourPos: P('顶注', SRC.DEFAULT, CONF.LOW, true),              // 浇注方向
       wallUsed: P(0, SRC.DEFAULT, CONF.LOW, true),                  // 浇注时间用主壁厚（自动=wallAvg 可改）
       // PHASE 28.3-A canonical：mcUsed 双语义拆分（热结模数 vs 壁厚/2）
-      mcHotspot: P(0, SRC.DEFAULT, CONF.LOW, true),                 // 热结模数 Mc（STL 热结自动；riser 有热结时用）
-      wallHot: P(0, SRC.DEFAULT, CONF.LOW, true),                   // 壁厚模数 = 主体壁厚/2（DERIVED；无热结时 riser 用；chill T=2×wallHot）
+      mcHotspot: P(0, SRC.DEFAULT, CONF.LOW, true),                 // 热结模数 Mc（STL 热结自动；NO_HOTSPOT 时仅接受人工输入）
+      wallHot: P(0, SRC.DEFAULT, CONF.LOW, true),                   // 壁厚/结构参考 = 主体壁厚/2（chill T=2×wallHot；299 起不再作为 riser 自动 Mc）
       // R6-S3.1：**RH = 冒口顶面高出铸件顶面的距离**（浇注系统几何量），不是冒口自身总高 H。
       //   由用户按实际冒口位置指定；riser 计算不再自动回写该字段。
       riserHeight: P(0, SRC.DEFAULT, CONF.LOW, true),
-      // PHASE 71.7（77.txt 二）：冒口热结选择——[{id, mc}]，空 = 自动（主热结 H1）
+      // PHASE 71.7（77.txt 二）：冒口热结选择——[{id, mc}]，空 = 自动（最大设计 Mc 的热结；301 A1）
       hsPick: P([], SRC.DEFAULT, CONF.LOW, true),                   // 用户勾选的热结 + 各自 Mc（弹窗改值）
       // PHASE 71.7（77.txt 六）：内浇道厚度/个数（推荐 = 主体壁厚÷3 / 2~3 个；0=按推荐自动）
       gateThk: P(0, SRC.DEFAULT, CONF.LOW, true),                   // 内浇道厚度 mm
@@ -98,7 +98,36 @@ export function defaultProject() {
       // 用户手动选择后保存具体键，后续结果重建不再自动覆盖。
       runnerSection: P('', SRC.DEFAULT, CONF.LOW, true),            // rect / standard / flat / tall
       // PHASE 78（78.txt 二/三/八）：三项用户可选的工艺设计口径（默认值=工程常用档）
-      ratioKey: P('', SRC.DEFAULT, CONF.LOW, true),                 // 浇注系统比例预设（'' = 按材料/重量自动推荐）
+      ratioKey: P('', SRC.DEFAULT, CONF.LOW, true),                 // 浇注系统比例预设（'' = 自动推荐；'__custom' = 自定义比例）
+      // V2.3.0（330.txt 功能 B）：自定义比例三项（仅 ratioKey === '__custom' 时参与计算；默认 1 : 2 : 2）
+      ratioCustomS: P(1, SRC.DEFAULT, CONF.LOW, true),              // 自定义比例 S直（直浇道，正数）
+      ratioCustomR: P(2, SRC.DEFAULT, CONF.LOW, true),              // 自定义比例 S横（横浇道，正数）
+      ratioCustomG: P(2, SRC.DEFAULT, CONF.LOW, true),              // 自定义比例 S内（内浇口，正数）
+      // V2.3.0（330.txt 功能 A）：经典浇注系统是否使用过滤网（false=不使用，保持既有结果；true → runGating 内 fv −0.1）
+      filterUsed: P(false, SRC.DEFAULT, CONF.LOW, true),
+      // V2.3.0（332.txt C阶段）：浇注系统计算模式——默认经典（老项目/历史数据缺省即经典）；
+      //   'classic' = 既有经典计算链（逐字段不变）；'campbell' = Campbell 简化速算（独立结果，不混经典账本）。
+      gatingMode: P('classic', SRC.DEFAULT, CONF.LOW, true),
+      // V2.3.0（332.txt C2）：Campbell 专属参数（在结果页「Campbell浇注系统设计」调整）；
+      //   campbellGateCount = 单件物理内浇口数（个/件，非直浇道数、非整模总数；默认 4）；
+      //   campbellGateThk = 内浇口厚度 mm（0=自动 max(3, 局部壁厚/2)；手填 ≥3 且 ≤200）。
+      campbellGateCount: P(4, SRC.DEFAULT, CONF.LOW, true),
+      campbellGateThk: P(0, SRC.DEFAULT, CONF.LOW, true),        // 0=自动 max(3, 局部壁厚/2)；手填需 ≥3 且 ≤200 mm
+      campbellRunnerH: P(0, SRC.DEFAULT, CONF.LOW, true),        // 旧字段保留（兼容旧项目）；新几何横浇道为扁梯形/圆形，不再使用
+      // V2.3.0（任务343）：Campbell 新算法参数
+      campbellProductRatio: P(0, SRC.DEFAULT, CONF.LOW, true),   // 产品重量占比 %；0=材料默认（80/70/70/67/63）；1~100 为用户值（方式B）
+      campbellWeightMode: P('actual', SRC.DEFAULT, CONF.LOW, true), // 总重计算方式：'actual'=方式A 按已设计冒口实际重量（默认）；'ratio'=方式B 按产品重量占比估算
+      campbellSprueShape: P('slot', SRC.DEFAULT, CONF.LOW, true), // 直浇道形状：slot 长条形（默认，内部枚举保留）/ circle 圆形
+      campbellRunnerShape: P('', SRC.DEFAULT, CONF.LOW, true),    // 横浇道形状：''=跟随直浇道；'flat'=扁梯形；'circle'=圆形
+      campbellSprueAspect: P(4, SRC.DEFAULT, CONF.LOW, true),    // 已废弃：旧版宽厚比字段，保留仅为旧项目兼容；不读取/不校验/无 UI
+      campbellSprueThk: P(0, SRC.DEFAULT, CONF.LOW, true),       // 长条形直浇道手动厚度 mm；0=自动内部4:1推荐；用户值须 ≥5 且 ≤上限；圆形忽略
+      campbellLocalWall: P(0, SRC.DEFAULT, CONF.LOW, true),      // 内浇口连接处局部壁厚 mm；0(DEFAULT)=自动采用主体壁厚；用户显式0非法；换STL清空
+      // V2.3.0（332.txt R阶段 / 344）：可选冒口体积校核输入——该冒口负责补缩区域的铸件毛坯体积 Vc（mm³）。
+      //   单热节旧字段：0/空 = 不填写、不启用体积校核；多热节请用下方按 hsId 的 riserVcByHs；换 STL 清零。
+      riserVolumeMm3: P(0, SRC.DEFAULT, CONF.LOW, true),
+      // V2.3.0（任务344）：逐热节独立补缩体积 Vc（mm³），按稳定 hsId 关联：[{hsId, vcMm3}]。
+      //   vcMm3 正数为用户输入；null 表示显式清空（压过旧单值回退）；不存在的 hsId = 未填写。换 STL 清零。
+      riserVcByHs: P([], SRC.DEFAULT, CONF.LOW, true),
       riserShape: P('cyl', SRC.DEFAULT, CONF.LOW, true),            // 冒口形状（riser.RISER_SHAPES 键；默认圆柱形）
       // S5-05：冒口 H/D（高度/直径比）。默认 1.0，保持既有行为；球形不使用（H ≡ D）。
       hdRatio: P(1.0, SRC.DEFAULT, CONF.LOW, true),
@@ -344,6 +373,35 @@ export function syncFromContext(ctx, applyMaterialDefaults) {
 /* ---- STL 生命周期（18.txt PHASE 16-B） ---- */
 
 /**
+ * 301 B2：新 STL 模型导入前，清除**旧模型的人工 Mc**。
+ *
+ * 为什么不能只靠 `clearStlBoundData()`：
+ *   该函数按 18.txt 的语义把 USER_INPUT 视为“与 STL 无关的用户数据”而保留。
+ *   `process.mcHotspot` 在 NO_HOTSPOT 下的人工输入正是 USER_INPUT ⇒ 换模型后
+ *   旧 Mc 会默认继续生效，新模型可能按旧模型的热节尺寸做冒口。
+ *
+ * 本函数只清与 Mc 直接相关的两个入口（当前 mcHotspot + 旧版兼容 wallHot）的
+ * **用户来源**，不动 material/production/其他 process 参数。调用时机必须是
+ * “新 STL 解析成功、即将替换旧模型”时（designCenter.importFile），
+ * 不在项目加载/刷新/同模型重算时调用——因此保存后重新打开项目不会误删人工 Mc。
+ *
+ * @returns {string[]} 实际清除的参数路径
+ */
+export function clearManualMcForNewModel() {
+  const cleared = [];
+  for (const path of ['process.mcHotspot', 'process.wallHot']) {
+    const p = get(path);
+    if (!p || (p.src !== SRC.USER_INPUT && p.src !== SRC.USER_OVERRIDE)) continue;
+    const hadValue = p.v !== 0 && !(Array.isArray(p.v) && p.v.length === 0);
+    set(path, 0, SRC.DEFAULT, CONF.LOW);
+    const q = get(path);
+    if (q && q.orig !== undefined) q.orig = undefined;   // 防止 ↺ 恢复到旧模型的值
+    if (hadValue) cleared.push(path);
+  }
+  return cleared;
+}
+
+/**
  * 清除与 STL 强绑定的数据（替换/删除/刷新共用清理语义，18.txt 一/三/四）。
  *
  * 清理规则：
@@ -359,6 +417,9 @@ export function syncFromContext(ctx, applyMaterialDefaults) {
  *      - process.wallUsed / mcHotspot / wallHot：src = USER_INPUT（手动模式填写）→ 保留；
  *        其他（STL_GEOMETRY_ANALYSIS / DERIVED / USER_OVERRIDE）→ 清。
  *   保留：material.*、production.*、process.pourPos 等与 STL 无关的用户输入。
+ *
+ *   301 B2：`mcHotspot`/`wallHot` 的 USER_INPUT 保留仅适用于**刷新/会话清理**；
+ *   真正替换模型时，designCenter 会先调用 `clearManualMcForNewModel()`。
  *
  * @returns {string[]} 实际清理的参数路径（测试断言用）
  */
@@ -416,10 +477,19 @@ export function clearStlBoundData() {
   clearAll('yield.result', null, CONF.LOW);
   clearAll('results.summary', [], CONF.LOW);
   clearAll('meta.stlSession', null, CONF.LOW);
+  /* V2.3.0（332.txt R4.9）：补缩区体积 Vc 是依据具体模型的工艺判断，换模型/删除 STL 必须清空，
+     不得把旧模型填的 Vc 静默套到新模型（结果为空即不启用校核；调用方负责提示用户重新确认）。 */
+  clearAll('process.riserVolumeMm3', 0, CONF.LOW);
+  /* 任务344：逐热节补缩区体积绑定旧模型热节 hsId，换模型/删除 STL 必须清空（不得错配到新热节）。 */
+  clearAll('process.riserVcByHs', [], CONF.LOW);
+  /* 任务344：内浇口连接处局部壁厚是模型相关参数（用户手填也只对旧模型成立）；
+     换模型/删除 STL 清空并恢复自动主体壁厚，仅清该模型关联字段，不动其他工艺参数。 */
+  clearAll('process.campbellLocalWall', 0, CONF.LOW);
   // 无条件清的那批 + 按来源清的那批，orig 基准全部失效（见上）
   for (const path of ['geometry.volumeCm3', 'geometry.areaCm2', 'geometry.wallMax', 'geometry.wallAvg',
     'geometry.netWeightKg', 'geometry.blankWeightKg', 'process.wallUsed', 'process.mcHotspot',
-    'process.wallHot', 'process.riserHeight', 'geometry.size', 'geometry.unit']) dropOrig(path);
+    'process.wallHot', 'process.riserHeight', 'process.riserVolumeMm3', 'process.riserVcByHs',
+    'process.campbellLocalWall', 'geometry.size', 'geometry.unit']) dropOrig(path);
 
   // ② 按来源清（STL 绑定几何属性）
   const vol = get('geometry.volumeCm3');

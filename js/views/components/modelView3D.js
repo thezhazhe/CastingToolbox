@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildMesh } from '../../engine/mesh3d.js';
-import { displayRadiusFor } from '../../engine/hotspotDisplay.js';
+import { displayRadiusFor, clampCorePixelRadius, labelPixelsFor, DISPLAY_DEFAULTS } from '../../engine/hotspotDisplay.js';
 
 const HS_COLORS = [0xff5252, 0x34d399, 0x60a5fa, 0xfbbf24, 0xa78bfa]; // 5 色轮换
 
@@ -76,6 +76,7 @@ export class ModelView3D {
       this.renderer.setSize(container.clientWidth, container.clientHeight);
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       container.appendChild(this.renderer.domElement);
+      this._viewSize = new THREE.Vector2(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
 
       this.controls = new OrbitControls(this.camera, container);
       this.controls.enableDamping = true;
@@ -86,7 +87,9 @@ export class ModelView3D {
       // 会挤占 MessageChannel 宏任务——分析分片让出（yieldFn）被拖慢到每片一帧
       // （17.8 万面模型 + 882 片 ≈ 19s）。画面静止时重复渲染本无意义。
       this._needsRender = true;
-      this.controls.addEventListener('change', () => { this._needsRender = true; });
+      // 复用现有 change 事件做热结屏幕尺寸夹紧（不新增监听器/不逐帧轮询）：
+      // 仅在相机真的变化（缩放/旋转/平移/重置视角）时换算显示层 scale。
+      this.controls.addEventListener('change', () => { this._needsRender = true; this._syncHotspotDisplayScale(); });
 
       // 灯光（强度随主题成套切换，见 applyTheme）
       const T0 = VIEW_THEME[this._theme];
@@ -194,6 +197,9 @@ export class ModelView3D {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this._viewSize.set(w, h);
+    // 视口高度变化会改变屏幕像素 ↔ 世界尺寸的换算，必须同步热结/标签显示尺寸。
+    this._syncHotspotDisplayScale();
     this._needsRender = true;
   }
 
@@ -311,8 +317,10 @@ export class ModelView3D {
    *  新版：不透明核心球（depthTest:false 保证可见——热结在实体内部，正常深度测试会被模型挡住）
    *       + 半透明光晕 + 区域包围盒线框 + ID 标签。
    *  PHASE 22（30.txt 三/四）：显示半径与显示中心均为显示层修正——
-   *   半径 = clamp(k × 区域等效半径, minR, maxR)（displayRadiusFor，只读计算数据）；
-   *   位置优先使用 hs.displayPosition（引擎位置 + 有界中面修正），未提供则回落 hs.x/y/z。 */
+   *   位置优先使用 hs.displayPosition（引擎位置 + 有界中面修正），未提供则回落 hs.x/y/z。
+   *  任务 348（问题B）：半径基准改为包围盒对角线比例（displayRadiusFor，只读计算数据）；
+   *   光晕/标签与核心球分开控制（haloScale/haloOpacity/labelWidthRatio…），并仅在
+   *   相机/视口变化时做屏幕像素夹紧（_syncHotspotDisplayScale），不改引擎输出字段。 */
   setHotspots(hsList) {
     /* 旧 marker 的 SphereGeometry / 各种 Material / CanvasTexture 由本实例创建，
        换一批热结后不再使用 ⇒ 必须真正 dispose（只 clear() 会留在 GPU 内存里）。 */
@@ -320,11 +328,12 @@ export class ModelView3D {
     this.hotspots = hsList || [];
     this.markerMeshes = [];
     this.selectedHs = -1;
-    const minSize = this.minSize || 1;
+    // 模型尺度用包围盒对角线（load/loadScene 的 bounds 均含 diagonal；无模型时保守退回 200mm）
+    const modelScale = this.bounds?.diagonal || 200;
     this.hotspots.forEach((hs, i) => {
       const color = HS_COLORS[i % HS_COLORS.length];
-      // 显示半径：区域等效半径驱动 + 模型尺寸约束（PHASE 22 规则，见 hotspotDisplay.js）
-      const { radius: r } = displayRadiusFor(hs, minSize);
+      // 显示半径（B 方案）：世界 mm，仅显示层；真实像素大小随后由 _syncHotspotDisplayScale 夹紧
+      const { radius: r } = displayRadiusFor(hs, modelScale);
       // 显示中心：displayPosition（ENGINE 位置 + 中面修正，调用方已平移居中）优先
       const dp = hs.displayPosition || [hs.x, hs.y, hs.z];
       const g = new THREE.Group();
@@ -336,10 +345,13 @@ export class ModelView3D {
         new THREE.MeshBasicMaterial({ color, depthTest: false }),
       );
       g.add(core);
-      // 半透明光晕
+      // 半透明光晕：与核心分开控制；depthWrite:false + 单面，避免透明几何叠绘污染深度/重复混色
       const halo = new THREE.Mesh(
-        new THREE.SphereGeometry(r * 1.6, 24, 16),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthTest: false, side: THREE.DoubleSide }),
+        new THREE.SphereGeometry(r * DISPLAY_DEFAULTS.haloScale, 24, 16),
+        new THREE.MeshBasicMaterial({
+          color, transparent: true, opacity: DISPLAY_DEFAULTS.haloOpacity,
+          depthTest: false, depthWrite: false, side: THREE.FrontSide,
+        }),
       );
       g.add(halo);
       // 区域包围盒线框（热结区域几何范围）
@@ -356,18 +368,92 @@ export class ModelView3D {
         line.userData = { index: i };
         g.add(line);
       }
-      // ID 标签（H1/H2…，Sprite 文字）
+      // ID 标签（H1/H2…，Sprite 文字）：位置/大小由 _syncHotspotDisplayScale 按屏幕像素规则设置
       const sprite = this._makeLabel(`H${i + 1}`, color);
       sprite.position.y = r * 1.5;
       sprite.scale.set(r * 2.2, r * 1.1, 1);
       sprite.userData = { index: i };
       g.add(sprite);
+      g.userData.parts = { core, halo, label: sprite };
       this.hsGroup.add(g);
       this.markerMeshes.push(g);
     });
     /* 重新生成 marker 后沿用用户当前的显示开关状态；隐藏不是删除。 */
     this.hsGroup.visible = this.hotspotsVisible !== false;
+    // 立即按当前相机/视口换算屏幕像素尺寸（标签/核心世界尺度）。
+    this._syncHotspotDisplayScale();
     this._needsRender = true;
+  }
+
+  /**
+   * 任务 348：按当前相机与视口同步热结显示尺寸（仅显示层，不改计算数据）。
+   * - 核心球：B 方案世界半径（对角线比例）→ 透视投影到屏幕 px → 夹紧到 [coreMinPx, coreMaxPx]
+   *   折算成对子对象的 scale（世界半径变化只影响显示）。
+   * - 光晕：跟随核心球 scale（世界半径 = 核心 × haloScale），保持固定比例。
+   * - 标签：按核心球屏幕半径给像素宽（夹在 labelMin/MaxWidthPx），再换算回世界 scale；
+   *   位置沿相机 up 轴抬到核心球上方（gapPx），使大小/偏移在旋转与缩放中保持屏幕可读。
+   * 调用时机：仅 controls change（已有监听）、resize、setHotspots、选中态变化；
+   * 不新增监听器、不逐帧轮询。
+   */
+  _syncHotspotDisplayScale() {
+    if (this._disposed || !this.camera || !this.hsGroup || !this.markerMeshes?.length) return;
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    this.hsGroup.updateMatrixWorld(true);
+    const H = Math.max(1, (this._viewSize?.y) || this.container?.clientHeight || 1);
+    const tanHalf = Math.max(1e-6, Math.tan(THREE.MathUtils.degToRad((cam.fov || 40) * 0.5)) / (cam.zoom || 1));
+    const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion).normalize();
+    const tmpPos = new THREE.Vector3();
+    for (const g of this.markerMeshes) {
+      const parts = g.userData?.parts;
+      if (!parts?.core) continue;
+      tmpPos.setFromMatrixPosition(g.matrixWorld).applyMatrix4(cam.matrixWorldInverse);
+      const viewZ = -tmpPos.z;
+      if (!(viewZ > 1e-6)) { g.userData.displayScale = null; continue; }
+      const pxPerWorld = (H * 0.5) / (viewZ * tanHalf);
+      const baseRadius = parts.core.geometry?.parameters?.radius || 1;
+      const basePx = baseRadius * pxPerWorld;
+      const clamped = clampCorePixelRadius(basePx);
+      const label = labelPixelsFor(clamped.radiusPx);
+      g.userData.displayScale = {
+        pxPerWorld, basePx,
+        coreRadiusPx: clamped.radiusPx,
+        worldScale: clamped.scale,
+        labelWidthPx: label.widthPx, labelHeightPx: label.heightPx, labelGapPx: label.gapPx,
+        camUp: [camUp.x, camUp.y, camUp.z],
+      };
+    }
+    this._applyHotspotMarkerScale();
+  }
+
+  /** 把 displayScale（像素夹紧/标签像素尺寸/选中高亮）应用到 marker 子对象；不触碰数据与位置 */
+  _applyHotspotMarkerScale() {
+    this.markerMeshes.forEach((g, i) => {
+      const parts = g.userData?.parts;
+      if (!parts) return;
+      const on = i === this.selectedHs;
+      const d = g.userData.displayScale;
+      const dyn = d?.worldScale ?? 1;
+      const coreFactor = on ? 1.5 : 1;
+      const haloFactor = on ? 1.25 : 1;
+      if (parts.core) {
+        parts.core.scale.setScalar(coreFactor * dyn);
+        parts.core.material.color.set(on ? 0xffd54f : HS_COLORS[i % HS_COLORS.length]);
+      }
+      if (parts.halo) parts.halo.scale.setScalar(haloFactor * dyn);
+      if (parts.label && d) {
+        const worldPerPx = 1 / d.pxPerWorld;
+        const selCorePx = d.coreRadiusPx * coreFactor;
+        parts.label.scale.set(
+          d.labelWidthPx * worldPerPx,
+          d.labelHeightPx * worldPerPx,
+          1,
+        );
+        // 标签中心沿相机 up 轴放在「选中/未选中核心球顶部 + 半个标签高 + gap」处
+        const yWorld = (selCorePx + d.labelHeightPx * 0.5 + d.labelGapPx) * worldPerPx;
+        parts.label.position.set(d.camUp[0] * yWorld, d.camUp[1] * yWorld, d.camUp[2] * yWorld);
+      }
+    });
   }
 
   /** 只控制热节 marker 显示/隐藏；不删数据、不重建、不触发分析。 */
@@ -392,7 +478,8 @@ export class ModelView3D {
     ctx.fillText(text, 48, 26);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    return new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    // depthTest:false 保持内部热结标签可见；depthWrite:false 避免透明标签写入深度干扰其它标记
+    return new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true }));
   }
 
   /* ============================================================
@@ -421,19 +508,14 @@ export class ModelView3D {
     this.camera.position.copy(v).addScaledVector(dir, d);
     this.camera.lookAt(v);
     this.controls.update();
+    this._syncHotspotDisplayScale();
     this._needsRender = true;
   }
 
   _updateMarkerStyle() {
-    this.markerMeshes.forEach((g, i) => {
-      const on = i === this.selectedHs;
-      const core = g.children[0];
-      if (!core) return;
-      core.scale.setScalar(on ? 1.5 : 1);
-      core.material.color.set(on ? 0xffd54f : HS_COLORS[i % HS_COLORS.length]);
-      const halo = g.children[1];
-      if (halo) halo.scale.setScalar(on ? 1.25 : 1);
-    });
+    // 选中状态只改显示层颜色/scale/标签偏移；像素夹紧后的 worldScale 继续生效
+    this._applyHotspotMarkerScale();
+    this._needsRender = true;
   }
 
   /** 3D 内点击拾取热结 marker（Raycaster） */

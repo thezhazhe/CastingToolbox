@@ -238,15 +238,16 @@ export const tests = [
   {
     name: '45-D3 出品率联动数据：五材质 y_sug 建议值（材质 change → yr 自动填）',
     fn: () => {
-      const exp = { '灰铁(HT)': 75, '球铁(QT)': 65, '铸钢(ZG)': 58, '铝合金(Al)': 80, '铜合金(Cu)': 62 };
+      // V2.3.0 任务343 §八：Al 80→65（明确改为65，不是+5）；其余各 +5 个百分点
+      const exp = { '灰铁(HT)': 80, '球铁(QT)': 70, '铸钢(ZG)': 63, '铝合金(Al)': 65, '铜合金(Cu)': 67 };
       for (const [mat, sug] of Object.entries(exp)) {
         assert(MATERIALS[mat]?.y_sug === sug, `${mat} y_sug 应 ${sug}（实际 ${MATERIALS[mat]?.y_sug}）`);
       }
       // 出品率用于 G=pw×cav/(yr/100)，切换材质（yr 随 y_sug）→ G 正确变化
       const base = { mat: '灰铁(HT)', pw: 50, cav: 1, wall: 20, pos: '顶注', Ho: 150, ph: 100, rh: 50 };
-      const g_ht = runGating({ ...base, yr: 75 });
-      const g_qt = runGating({ ...base, mat: '球铁(QT)', yr: 65 });
-      assert(Math.abs(g_ht.G - 50 / 0.75) < 1e-9 && Math.abs(g_qt.G - 50 / 0.65) < 1e-9, 'G 随出品率联动变化');
+      const g_ht = runGating({ ...base, yr: 80 });
+      const g_qt = runGating({ ...base, mat: '球铁(QT)', yr: 70 });
+      assert(Math.abs(g_ht.G - 50 / 0.80) < 1e-9 && Math.abs(g_qt.G - 50 / 0.70) < 1e-9, 'G 随出品率联动变化');
     },
   },
 ];

@@ -18,7 +18,14 @@
 
   --text:          #E6EAF2;
   --text-secondary:#9AA5B8;
-  --text-muted:    #6B768A;
+  --text-muted:    #8A96AB;   /* 任务357：功能次要文字升至 AA（原 #6B768A 3.62–3.86:1；新 4.66–6.41:1） */
+  --text-faint:    #6B768A;   /* 任务357：仅装饰性文字/非文字（原 --text-muted 值），不用于需阅读的功能文字 */
+
+  /* 任务357：可读文字专用色（浅色用深色同色系；暗色与原 --primary/--success/--warning/--danger 一致，暗色零视觉变化） */
+  --primary-text:  #8AB4FF;
+  --ok-text:       #34D399;
+  --warn-text:     #FBBF24;
+  --bad-text:      #FB7185;
 
   --primary:      #4F8CFF;
   --primary-dark: #2F6BE0;
@@ -88,7 +95,12 @@
 
     --text:          #1E293B;
     --text-secondary:#51617A;
-    --text-muted:    #8B95A7;
+    --text-muted:    #5C6B83;   /* 任务357：功能次要文字 AA（原 #8B95A7 2.72–3.02:1；新 4.57–5.40:1） */
+    --text-faint:    #8B95A7;   /* 任务357：仅装饰性文字/非文字（原 --text-muted 值） */
+    --primary-text:  #1D4ED8;
+    --ok-text:       #065F46;
+    --warn-text:     #92400E;
+    --bad-text:      #BE123C;
 
     --primary:      #2F6BE0;
     --primary-dark: #1D4ED8;
@@ -143,7 +155,12 @@
 
   --text:          #1E293B;
   --text-secondary:#51617A;
-  --text-muted:    #8B95A7;
+  --text-muted:    #5C6B83;   /* 任务357：功能次要文字 AA（原 #8B95A7 2.72–3.02:1；新 4.57–5.40:1） */
+  --text-faint:    #8B95A7;   /* 任务357：仅装饰性文字/非文字（原 --text-muted 值） */
+  --primary-text:  #1D4ED8;
+  --ok-text:       #065F46;
+  --warn-text:     #92400E;
+  --bad-text:      #BE123C;
 
   --primary:      #2F6BE0;
   --primary-dark: #1D4ED8;

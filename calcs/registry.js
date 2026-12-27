@@ -26,9 +26,9 @@ export const CALCULATORS = [
     cat: 'pouring',   // PHASE 78 分类
     name: 'Campbell 浇注系统速算',
     icon: '🌿',
-    desc: '材料/重量/壁厚/件数/口数 → 设计流量（平均×1.95）× 500/1000 → 固定 1:1:4；物理口数只分配单口；目标/实际尺寸分列',
+    desc: '产品重量占比估算产品+冒口总重 → G = K×W_total/t（500/1000）→ 固定目标 1:1:4；直浇道长条形/圆形、横浇道扁梯形/圆形联动；局部壁厚与最终实际速度显示',
     tags: ['浇注', 'Campbell', '方法实验室', 'ENGINEERING_REFERENCE'],
-    keywords: ['Campbell', '浇注系统', '自然加压', '1:1:4', '设计流量', '1.95', '目标面积', '实际几何', '内浇口', '质量流率', '0.5 m/s', '1000', '500', 'mm²/(kg/s)', '速算', '连续节流'],
+    keywords: ['Campbell', '浇注系统', '自然加压', '1:1:4', '产品重量占比', '目标面积', '实际几何', '内浇口', '局部壁厚', '质量流率', '1000', '500', 'mm²/(kg/s)', '速算', '连续节流'],
     next: [
       { icon: '📖', label: '查 Campbell 知识', kind: 'search', target: 'Campbell' },
       { icon: '🩹', label: '查卷吸/气孔缺陷', kind: 'search', target: '卷吸' },

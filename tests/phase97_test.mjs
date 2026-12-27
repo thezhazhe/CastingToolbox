@@ -115,8 +115,8 @@ function testA_yield() {
   for (const [k, md] of Object.entries(MATERIALS)) {
     assert(md.y_sug !== 68, `97-A：材质表里不该有 68（${k} = ${md.y_sug}）`);
   }
-  assert(MATERIALS['球铁(QT)'].y_sug === 65, '97-A：球铁兜底出品率 = 材质表的 65');
-  // src=DEFAULT 的 75 只是材料表默认值，不算"场景设过"（PHASE 96 §十五 的纪律）
+  assert(MATERIALS['球铁(QT)'].y_sug === 70, '97-A：球铁兜底出品率 = 材质表的 70（V2.3.0 任务343：65→70）');
+  // src=DEFAULT 的 75 只是材料表默认值（旧口径示例值），不算"场景设过"（PHASE 96 §十五 的纪律）
   const def = resolveProcessParams({ scenario: { yieldPct: 75, yieldSrc: 'DEFAULT' } });
   assert(def.yieldPct === null && def.yieldSource === PARAM_SRC.DEFAULT,
     `97-A：src=DEFAULT 不算场景设置（实际 ${def.yieldPct} / ${def.yieldSource}）`);

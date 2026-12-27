@@ -372,16 +372,20 @@ try {
     await evalJs(`(() => { const t = document.querySelector('#dc_overview')?.textContent || '';
       return t.includes('外形尺寸') && t.includes('表面积') && t.includes('只读'); })()`));
 
-  // ② 冒口页（Page2）—— 76.txt 三：完整 riser 结果 + 来源 + 出处
+  // ② 冒口页（Page2）—— 76.txt 三 + 299：cube50 是 NO_HOTSPOT，自动冒口已被阻断。
   await evalJs(`document.querySelector('#dc_resultNav [data-nav="riser"]').click()`); await wait(300);
   const p2 = await evalJs(`document.querySelector('#dc_resultActive')?.textContent || ''`);
-  // S5-01/S5-05：旧体积提示已移除；尺寸/模数/体积/冒口颈/H/D 照旧展示。
-  check('Case 2 · ② 冒口页展示实际计算结果（尺寸/模数/体积/H/D）',
-    ['冒口直径 D', '冒口高度 H', '实际冒口模数', '冒口体积', '冒口颈', 'H/D（高度 / 直径）'].every(k => p2.includes(k)), p2.slice(0, 80));
+  const blockedP2 = p2.includes('未识别到可靠热节') && p2.includes('人工填写 Mc');
+  // 299：没有自动 Mc 时不得伪造 D/H，也不得声称来自计算器的正式结果。
+  check('Case 2 · NO_HOTSPOT → ② 冒口页显示自动建议已阻止，不伪造尺寸',
+    blockedP2 && !['冒口直径 D', '冒口高度 H', '实际冒口模数', '冒口体积'].some(k => p2.includes(k)), p2.slice(0, 100));
   check('Case 2 · 旧体积提示不再出现', !p2.includes('旧体积模型参考') && !p2.includes('旧体积参考不足'));
-  check('Case 5 · Mc 来源如实（未检出热点 → 壁厚/结构参考值）', p2.includes('来源：') && p2.includes('壁厚/结构参考值') && p2.includes('初步估算'), p2.slice(0, 100));
-  check('② 结果出处明示（来自现有冒口计算器）', p2.includes('冒口结果来自现有冒口计算器'));
-  check('② Campbell 提示保留', p2.includes('Campbell'));
+  check('Case 5 · NO_HOTSPOT → Mc 来源如实：无自动 Mc，需人工填写，不使用主体壁厚',
+    blockedP2 && p2.includes('不会使用主体壁厚') && !p2.includes('壁厚/结构参考值'), p2.slice(0, 120));
+  check('② NO_HOTSPOT → 不声称冒口结果来自现有冒口计算器',
+    blockedP2 && !p2.includes('冒口结果来自现有冒口计算器'));
+  check('② NO_HOTSPOT → 不显示 Campbell 冒口结果提示',
+    blockedP2 && !p2.includes('Campbell'));
   // ③ 浇注页（Page3）
   await evalJs(`document.querySelector('#dc_resultNav [data-nav="gating"]').click()`); await wait(300);
   const p3 = await evalJs(`document.querySelector('#dc_resultActive')?.textContent || ''`);
@@ -400,20 +404,19 @@ try {
     await evalJs(`!document.querySelector('#dc_m_mc') && !document.querySelector('[data-hs-edit]') && !document.querySelector('#dc_hsModal')`), '');
   await evalJs(`document.querySelector('#dc_resultNav [data-nav="riser"]').click()`); await wait(500);
   const p2auto = await evalJs(`document.querySelector('#dc_resultActive')?.textContent || ''`);
-  /* Mc 来源必须**如实标注**且只有三种口径（用户不能手改 Mc 了 ⇒ 不应再出现"用户输入"）：
-       · 有热结   → "自动估计值，尚未验证适用于所有几何"
-       · 无可靠热点 → "壁厚/结构参考值……初步估算" */
-  check('自动 Mc 的来源如实标注（自动估计值 / 壁厚结构参考值；不再出现"用户输入"）',
-    /来源：/.test(p2auto)
-    && (/自动估计值/.test(p2auto) || /壁厚\/结构参考值/.test(p2auto))
-    && !/用户输入/.test(p2auto),
-    p2auto.replace(/\s+/g, ' ').slice(p2auto.replace(/\s+/g, ' ').indexOf('来源：'), p2auto.replace(/\s+/g, ' ').indexOf('来源：') + 70));
+  /* 299 后的 NO_HOTSPOT 口径：没有自动 Mc，必须显示人工填写要求；
+     不得出现旧的“壁厚/结构参考值”“自动估计值”冒充，也不得显示“用户输入”。 */
+  check('自动 Mc 的来源如实标注（NO_HOTSPOT → 无自动 Mc，需人工填写；不冒充用户输入）',
+    /未识别到可靠热节/.test(p2auto)
+    && /人工填写/.test(p2auto)
+    && !/自动估计值|壁厚\/结构参考值|用户输入/.test(p2auto),
+    p2auto.replace(/\s+/g, ' ').slice(0, 100));
 
   /* ============================================================
      R6-S2.2-B：热结选择的**两套语义彻底分开** ——
        · 左栏热结行 = 查看/定位（点击只高亮 3D，不写任何参数）；
        · 参与冒口设计 = ③ → B 冒口设计的草稿（保存并分析后才写入项目）。
-     不勾选仍 = 按主热结 H1 自动设计冒口（默认值未改）。
+     不勾选仍 = 按最大设计 Mc 的热结自动设计冒口（301 A1）。
      ============================================================ */
   await importStl('twoThick.stl');   // 实测该模型稳定检出 2 个热结（H1 Mc≈7.1 / H2）
   await poll(`document.querySelectorAll('#dc_hotspotList .dc-hs-item').length === 2 ? 1 : 0`, 150000, 900);
@@ -422,8 +425,8 @@ try {
   const pickStates = await evalJs(`document.querySelectorAll('#dc_hotspotList [data-hs-pick-state]').length`);
   check('S2.2-B · 左栏只显示参与状态，不再提供设计勾选入口（H1/H2 两行）',
     pickRows === 0 && pickStates === 2, `inputs=${pickRows} states=${pickStates}`);
-  check('默认自动模式提示（按主热结 H1）',
-    (await evalJs(`document.querySelector('#dc_hsHint')?.textContent || ''`)).includes('按主热结 H1'), '');
+  check('默认自动模式提示（按最大设计 Mc 的热结）',
+    (await evalJs(`document.querySelector('#dc_hsHint')?.textContent || ''`)).includes('按最大设计 Mc 的热结'), '');
   const picksOf = () => evalJs(`(async () => { const p = await import('/js/model/CastingProject.js'); return JSON.stringify(p.getV('process.hsPick') || []); })()`);
   const hs2 = JSON.parse(await evalJs(`(async () => { const p = await import('/js/model/CastingProject.js');
     return JSON.stringify((p.getV('hotspots.items') || []).map(h => ({ id: h.id, mc: h.mc }))); })()`));

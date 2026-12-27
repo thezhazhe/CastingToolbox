@@ -1,10 +1,16 @@
 // ============================================================
-// 知识库数据清单
-// 新增 JSON 后在此登记（search.js 据此构建本地索引）
-// v1 数据量：材料22 + 缺陷20 + 工艺22 = 64 条
-// v1.1 新增：工艺配料8 + 原材料25 + 设备14 = 47 条（源自真实工厂资料，已脱敏）
-// v1.15 新增：检验与验收 6 卡 + 清理后处理 3 卡（国标 GB/T 6414/11351/6060.1/NDT 系列）
-// v1.17 新增：Campbell 十规则 10 卡（rules/）+ 10 类核心缺陷卡升级诊断式
+// 知识库数据清单（318-F 起：类型注册表 data/_schema/types.json 是分类/校验的唯一依据）
+// 新增 JSON 后在此登记（search.js 据此构建本地索引；validate_data.mjs 检查登记完整性）
+//
+// 当前构成（2026-12-17，318-J 知识补充后）：
+//   materials 26 · rawmaterials 25 · defects 30 · process 49 · equipment 15
+//   rules 10 · campbell 8 · disa 14  → 原有 172 张知识卡 + 318-H 3 张参考卡（reference_*，allowedUse=reference_only）
+//                                       + 318-J 2 张基础概念/设计要点卡（casting_modulus_basics、parting_core_design_basics）
+//   cases 3（318-F 首批试点，318-H 修订：evidenceStatus 追加 ENGINEERING_REVIEWED；allowedUse=reference_only）
+//
+// 历史：v1 64 条 → v1.1 +47 → v1.15 +9 → v1.17 +10 规则/10 缺陷升级 → v1.0.0 +8 campbell → 172
+//       318-F +3 cases → 175；318-H +3 reference cards（process 44→47）→ 178；318-J +2 cards（process 47→49）→ 180
+// 说明：以本清单实际条目与 data/_schema/types.json 为准。
 // ============================================================
 
 export const DATA_INDEX = {
@@ -81,7 +87,7 @@ export const DATA_INDEX = {
     'melting_charge.json',
     'modification.json',
     'pattern_allowance.json',
-    'pour_temp.json',
+    'pour_temp_ranges.json',
     'pouring_time.json',
     'riser_efficiency.json',
     'riser_neck.json',
@@ -118,6 +124,13 @@ export const DATA_INDEX = {
     'shakeout_cleaning.json',
     'shot_blasting.json',
     'riser_removal_welding.json',
+    // 318-H 工程参考卡（多来源汇编；allowedUse=reference_only，不直接用于计算）
+    'reference_shrinkage.json',
+    'reference_density.json',
+    'reference_feeding_distance.json',
+    // 318-J 知识缺口补充（源出 01 第5卷 / 03 手册 / 04 原理；已回原扫描页核对）
+    'casting_modulus_basics.json',
+    'parting_core_design_basics.json',
   ],
   rawmaterials: [
     'pig_iron_ht.json',
@@ -201,5 +214,11 @@ export const DATA_INDEX = {
     'disa_gating_cup.json',
     'disa_pouring_feeding.json',
     'disa_defects_scabbing.json',
+  ],
+  // 318-F：独立案例与工程经验体系（recordType: case/failure/diagnostic/tip/improvement）
+  cases: [
+    'case_02_082.json',
+    'case_02_221.json',
+    'case_04_014.json',
   ],
 };

@@ -37,7 +37,7 @@ Write-Host '[2/6] 拷贝 Web 资源 -> assets/www...' -ForegroundColor Cyan
 $www = Join-Path $PROJ 'assets\www'
 if (Test-Path $www) { Remove-Item $www -Recurse -Force }
 $null = New-Item -ItemType Directory -Force $www
-foreach ($f in @('index.html', 'favicon.svg')) { Copy-Item (Join-Path $ROOT $f) $www }
+foreach ($f in @('index.html', 'favicon.svg', 'THIRD_PARTY_NOTICES.md', 'third-party-notices.html')) { Copy-Item (Join-Path $ROOT $f) $www }
 # vendor = three.js / mesh-bvh 本地模块（设计中心 3D 视图靠 importmap 解析 'three'）——必须一起打包，
 #   否则 Android 上进设计中心会因解析不到模块而白屏（PHASE 73 审计发现：旧 APK 缺 vendor）。
 foreach ($d in @('css', 'js', 'calcs', 'data', 'assets', 'vendor')) { Copy-Item (Join-Path $ROOT $d) $www -Recurse }

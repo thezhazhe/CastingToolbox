@@ -233,16 +233,21 @@ export const tests = [
       //   ⚠ PHASE V2.0-22（138.txt §3.4）：`riser.js` 的指纹**预期会变**（目标模数反求取代 f 迭代），
       //     本用例的职责随之从"证明未改"变为"钉住当前值"；`riserDreq.js` 与 `js/engine/**`
       //     冻结区 7 指纹**必须保持不变**（本阶段未涉及它们）。
+      //   ⚠ 任务350（351.txt）G1 均匀壁厚平台过滤正式实施（授权变更 `js/engine/v3/hotspotV3.js`、
+      //     `peakRegion.js`、`configV3.js` 三个引擎文件，证据见 CastingResearch/
+      //     StepToV2_3_0_Hotspot_Stability_350/G1_IMPLEMENTATION_REPORT.md）：以下三个指纹同步更新为
+      //     变更后值；其余 4 个冻结文件（sampling/modulusField/meshValidation/v3ViewAdapter）指纹保持不变。
+      //     本用例仍钉住当前值，防止后续未经授权的引擎改动。
       const SHA = (rel) => createHash('sha256').update(readFileSync(join(ROOT, rel))).digest('hex').slice(0, 8);
       eq(SHA(RISER_SRC), '5cfcfef3', `${RISER_SRC} 指纹（V2.0-22 目标模数反求起）`);
       eq(SHA('calcs/riserDreq.js'), 'efdc2301', 'calcs/riserDreq.js 指纹（V2.0-19 起未变）');
       //   `js/engine/**` 冻结区 7 指纹
       const ENGINE = {
-        'js/engine/v3/hotspotV3.js': '7fc72799',
-        'js/engine/v3/peakRegion.js': '8d61d26d',
+        'js/engine/v3/hotspotV3.js': 'db82655a',
+        'js/engine/v3/peakRegion.js': '763fee01',
         'js/engine/v3/sampling.js': '5957831c',
         'js/engine/v3/modulusField.js': '48488b13',
-        'js/engine/v3/configV3.js': '80a763ef',
+        'js/engine/v3/configV3.js': '407a6063',
         'js/engine/meshValidation.js': '5af64ae4',
         'js/engine/v3/v3ViewAdapter.js': '7ab9fe6f',
       };

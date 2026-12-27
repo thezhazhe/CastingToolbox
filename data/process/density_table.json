@@ -18,12 +18,37 @@
     "铝合金": "2.6~2.8 kg/dm³（取2.7）",
     "铜合金": "7.5~8.8 kg/dm³",
     "notes": [
-      "重量 = 体积 × 密度，用于铁液重量/冒口体积换算"
+      "重量 = 体积 × 密度，用于铁液重量/冒口体积换算",
+      "【状态未注明】本表是汇总参考值，原卡未注明是液态密度还是固态密度（也未注温度/牌号条件），不能直接作为计算依据。",
+      "【液态密度】用于浇注流量/充型类计算（如浇注系统）；【固态密度】用于铸件体积/重量换算、冒口体积校验。两者物理状态不同，不能混用。",
+      "【状态明确的数据】ASM Handbook Vol.15（05书）p.124 表1（纯金属、熔点 Tf）：液态 Fe 7.024 / Cu 7.937 / Al 2.368 g/cm³；固态 Fe 7.265 / Cu 8.350 / Al 2.548 g/cm³。这是纯金属在熔点的参考值，不能直接推广给所有铸造合金。",
+      "【灰铁/球铁】铸造工程师手册（03书）p.199：灰铸铁一般 6.80~7.40 g/cm³，铁液 7.16~7.27 g/cm³；p.237 表3-86：球墨铸铁常温密度 铁素体 6.9~7.2、珠光体 7.1~7.5 g/cm³；熔融态（1225~1415℃）7.05→6.75 g/cm³（6 个温度点，成分 C3.44%、Si2.56%、Mn0.22%、P0.11%）。状态不同的数据不要混用。",
+      "【风险示例：状态不明的表】ASM Handbook Vol.15（05书）p.608 表1（20行，如 Al 2.41、Cu 8.00、Low-carbon steel 7.81、Cast iron 6.97 g/cm³）原表只写 Density，未注明液态或固态，必须仅作参考、禁止用于计算。",
+      "【与计算器的关系】冒口计算器用固态密度、浇注计算器用液态密度（均为企业批准的经验参数）；本表不直接参与计算，也不改变计算器参数。"
+    ],
+    "适用边界": [
+      "本表只作查找参考；状态不明/条件不明的密度不能直接代入计算。",
+      "纯金属数据不能替代铸造合金牌号数据；液态密度不能用于需要固态密度的计算，反之亦然。",
+      "温度升高时液态金属密度下降；不同温度/成分的数值不可直接等同。"
+    ],
+    "尚未确认": [
+      "本表五项汇总值的原始出处（铸造工程师手册）未逐项对应到页码/状态；原卡引用“铸造工艺参数”无具体页码。",
+      "05书 p.608 表1 的 20 行原表状态未注明（待确认，继续仅作参考、禁止计算）。",
+      "05书 p.124 纯金属数据仅适用于纯金属熔点 Tf，不能推广为铸造合金密度。"
     ]
   },
   "reference": {
     "book": "铸造工程师手册",
     "chapter": "铸造工艺参数"
   },
-  "confidence": "medium-high"
+  "confidence": "medium-high",
+  "sourceRefs": [
+    {"sourceId": "SRC-BOOK-03", "chapter": "铸造工艺参数", "status": "SOURCE_REGISTERED", "note": "仅登记来源与章节；页码未回原图确认，未填写。"},
+    {"sourceId": "SRC-BOOK-05", "chapter": "Fundamentals of Growth · Table 1（纯金属液/固密度，熔点 Tf）", "pdfPage": "124", "printedPage": "109", "status": "SOURCE_VERIFIED", "note": "318-G/318-H 回原扫描页：ρ_L at Tf Fe 7.024/Cu 7.937/Al 2.368；ρ_S at Tf Fe 7.265/Cu 8.350/Al 2.548 g/cm³；纯金属、Tf，非铸造合金。"},
+    {"sourceId": "SRC-BOOK-05", "chapter": "Gating Design · Table 1 Densities of metals and metal oxides commonly used in casting alloys", "pdfPage": "608", "printedPage": "593", "status": "SOURCE_VERIFIED", "note": "318-G/318-H 回原扫描页复核：20 行，原表未注明液态/固态 → reference_only，禁止计算。"},
+    {"sourceId": "SRC-BOOK-03", "chapter": "1 灰铸铁 (2)密度", "pdfPage": "199", "printedPage": "189", "status": "SOURCE_VERIFIED", "note": "318-H 回原扫描页：灰铸铁一般 6.80~7.40 g/cm³；铁液 7.16~7.27 g/cm³（或小于 7.20）。"},
+    {"sourceId": "SRC-BOOK-03", "chapter": "2 球墨铸铁 表3-86 球墨铸铁的密度", "pdfPage": "237", "printedPage": "227", "status": "SOURCE_VERIFIED", "note": "318-H 回原扫描页：常温 铁素体 6.9~7.2、珠光体 7.1~7.5；熔融态 1225/1300/1335/1350/1375/1415℃ → 7.05/6.94/6.91/6.85/6.78/6.75 g/cm³（成分 C3.44%、Si2.56%、Mn0.22%、P0.11%）。"},
+    {"sourceId": "SRC-BOOK-08", "chapter": "Ch15 Magnesium casting: typical alloy densities", "pdfPage": "232", "printedPage": "217", "status": "SOURCE_VERIFIED", "note": "318-H 回原扫描页：typical magnesium alloys 1.8 g/ml vs aluminium alloys 2.7 g/ml（典型合金，固态；非牌号精确值）。"}
+  ],
+  "evidenceStatus": ["SOURCE_REGISTERED"]
 }

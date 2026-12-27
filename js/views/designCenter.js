@@ -12,7 +12,6 @@ import { analyzeGeometry, analyzeGeometrySliced } from '../engine/geometryAnalys
 import { analyzeHotspots, analyzeHotspotsSliced, HS_STATUS, HS_REASON } from '../engine/hotspot.js';
 import { analyzeHotspotsV3, analyzeHotspotsV3Sliced } from '../engine/v3/hotspotV3.js';
 import { toViewResult, bodyWallOf, bodyRefOf } from '../engine/v3/v3ViewAdapter.js';
-import { conditionMaterialTipHtml } from './materialTips.js';
 import { diagnoseSTL } from '../engine/stlDiagnostic.js';
 import { displayCenterFor } from '../engine/hotspotDisplay.js';
 import { ModelView3D } from './components/modelView3D.js';
@@ -32,10 +31,14 @@ import { hsSourceInfo, HS_SRC_KIND } from './hsSourceNote.js';
 // PHASE 79（79.txt 一）：参数联动提示用既有数据表（出品率区间 / 加工余量等级）——无新增数据、无公式改动
 import { resolveYield } from '../../calcs/yield.js';
 import { methodGradeRec } from '../../calcs/machining.js';
-import { CALC_MANIFEST, RUN_ORDER } from '../../calcs/calcManifest.js';
+import { CALC_MANIFEST, RUN_ORDER, autoMainMc, castingBlankVolumeMm3 } from '../../calcs/calcManifest.js';
+import { RATIO_CUSTOM_KEY, CUSTOM_RATIO_MAX, CUSTOM_RATIO_MAX_SPREAD, validateCustomRatio, formatRatioNumber } from '../../calcs/gatingCustomRatio.js';
+import { withRiserVolumeCheck, riserVolumeEtaPct, riserVolumeEpsPct, parseRiserVolumeInput, RISER_VOLUME_VC_MAX_MM3 } from '../../calcs/riserVolumeCheck.js';
+import { resolveCampbellLocalWall } from '../../calcs/campbellGeometry.js';
 import { renderResultsCenter } from './resultsCenter.js';
 import { gatingValidity } from './resultFacts.js';
 import { gatingDiagramSvg } from './gatingDiagram.js';
+import { convertStepToStl, modelFileKind, canUseStepConversion } from '../step/stepImport.js';
 /* 149 §二.2：参数帮助内容一律**从独立计算器复用，不在这里另抄一份正文**。
    `gatingView` 顶层只有 import 与常量、无 DOM 副作用，与既有的 `./processPage1.js`
    （srcTagHtml）是同一种 view→view 复用方式；导入增量只有几个与计算无关的小模块。 */
@@ -55,6 +58,9 @@ import { markRelocalizable } from '../i18n/viewState.js';
 const FIXED_CALC_TASKS = ['shrinkage', 'machining', 'riser', 'gating', 'yield'];
 /* 计算执行顺序（依赖：shrinkage/machining 独立 → riser → gating（读唯一的用户 RH）→ yield → charge）
    PHASE 28.4：迁移至 calcs/calcManifest.js 导出（可测试），riser 前置 gating（Hp 方案 A 回写闭环） */
+
+/* V2.3.0（330.txt 功能 B）：自定义比例三参数路径（草稿联动/校验/显隐共用一处定义） */
+const CUSTOM_RATIO_PATHS = ['process.ratioCustomS', 'process.ratioCustomR', 'process.ratioCustomG'];
 
 /* 参数 → 使用它的模块（19.txt 十：参数变化 → 受影响模块 ⚠ 需重新计算） */
 const PARAM_OWNERS = new Map();
@@ -130,6 +136,13 @@ let state = {
      “共享参数已变化”的完成 toast 覆盖 ⇒ 先挂起，由 autoRecompute 的结束提示消费。
      （参数面板的「保存」不再触发分析，因此不会产生这条挂起提示。） */
   pendingRhReview: null,
+  /* 310：STEP/STP 转换是导入前的临时状态；不写入 CastingProject，不影响 STL 数据。
+     stepDialogOpen 挡住精度选择未完成时的重复拖入；stepAbort 供取消按钮终止 Worker。 */
+  stepDialogOpen: false,
+  stepAbort: null,
+  stepQuality: null,
+  stepSourceName: null,
+  stepToken: 0,
 };
 /* ⚠ 145.txt §三 删的是**「不导入 STL、全部手填」的独立手动模式**；
    146.txt §0/§3.5 更正了那一轮的产品理解偏差：**STL 模式下的参数查看/输入/修改/确认/保存/
@@ -187,6 +200,71 @@ function paramIssues(useDraft = false) {
   if (!fam) out.push({ path: 'material.family', msg: tr('材料大类未指定（STL 无法识别材料）') });
   const wt = val('geometry.blankWeightKg');
   if (fam && !(wt > 0)) out.push({ path: 'geometry.blankWeightKg', msg: tr('毛坯重量无效（体积 × 固态密度未得到正值）') });
+  /* V2.3.0（330.txt 功能 B）：自定义比例校验——仅当 ratioKey === '__custom' 时生效；
+     三项必须为有限正数（≤ 上限）且最大/最小比值不超过上限。非法时阻止保存/分析，
+     manifest 入口另有防御（非法返回 null），不进入 runGating。
+     V2.3.0（332.txt C阶段）：Campbell 模式下经典专属参数不参与计算/校验（值仍保留在项目中）。 */
+  if (val('process.gatingMode') !== 'campbell' && val('process.ratioKey') === RATIO_CUSTOM_KEY) {
+    const sv = val('process.ratioCustomS'), rv = val('process.ratioCustomR'), gv = val('process.ratioCustomG');
+    const chk = validateCustomRatio(sv, rv, gv);
+    const names = { s: tr('直浇道比例 S直'), r: tr('横浇道比例 S横'), g: tr('内浇口比例 S内') };
+    const paths = { s: CUSTOM_RATIO_PATHS[0], r: CUSTOM_RATIO_PATHS[1], g: CUSTOM_RATIO_PATHS[2] };
+    for (const k of ['s', 'r', 'g']) {
+      if (chk.errors[k]) out.push({ path: paths[k], msg: tr('{n} 必须为大于 0 且不超过 {max} 的有限数字', [names[k], CUSTOM_RATIO_MAX]) });
+    }
+    if (chk.spread) out.push({ path: CUSTOM_RATIO_PATHS[0], msg: tr('自定义比例的最大 / 最小比值不得超过 {max}，请核对比例是否合理', [CUSTOM_RATIO_MAX_SPREAD]) });
+  }
+  /* V2.3.0（332.txt R阶段）：用户可选的补缩区体积 Vc（mm³）——空/0 = 不启用校核；
+     负数/非数/超上限 → 明确拦截（阻止保存/分析），不得静默当 0 放行。
+     任务344：多热节时旧单值不参与计算（每个热节行独立 Vc），故仅在非多热节选择时校验旧单值。 */
+  const pickRaw = val('process.hsPick');
+  const pickCount = (Array.isArray(pickRaw) ? pickRaw : []).filter(p => p && p.id != null && p.mc > 0).length;
+  if (pickCount <= 1) {
+    const vcChk = parseRiserVolumeInput(val('process.riserVolumeMm3'));
+    if (vcChk.provided && !vcChk.ok) {
+      out.push({
+        path: 'process.riserVolumeMm3',
+        msg: vcChk.reason === 'vc_too_large'
+          ? tr('补缩区体积 Vc 超过上限 {max} mm³，请核对输入', [RISER_VOLUME_VC_MAX_MM3])
+          : tr('补缩区体积 Vc 必须为大于 0 的有限数字（mm³）；不填写则不校核'),
+      });
+    }
+  }
+  /* 任务344：逐热节独立 Vc（按 hsId）——仅校验当前选中热节对应的输入；非法值明确阻止保存/分析。 */
+  const vcByHsRaw = val('process.riserVcByHs');
+  const selectedHsIds = new Set((Array.isArray(pickRaw) ? pickRaw : [])
+    .filter(p => p && p.id != null && p.mc > 0).map(p => String(p.id)));
+  if (Array.isArray(vcByHsRaw)) {
+    for (const e of vcByHsRaw) {
+      if (!e || e.hsId == null || (selectedHsIds.size && !selectedHsIds.has(String(e.hsId)))) continue;
+      const chk = parseRiserVolumeInput(e.vcMm3);
+      if (chk.provided && !chk.ok) {
+        out.push({
+          path: 'process.riserVcByHs', hsId: e.hsId,
+          msg: chk.reason === 'vc_too_large'
+            ? tr('热节 H{id} 的补缩区体积 Vc 超过上限 {max} mm³，请核对输入', [e.hsId, RISER_VOLUME_VC_MAX_MM3])
+            : tr('热节 H{id} 的补缩区体积 Vc 必须为大于 0 的有限数字（mm³）；留空表示未填写，不校核', [e.hsId]),
+        });
+      }
+    }
+  }
+  /* 任务344：内浇口连接处局部壁厚（仅 Campbell 模式消费）：空=自动主体壁厚；显式 0/负/非法 → 拦截。
+     若草稿已有该字段（用户刚编辑后切到经典），仍需校验，防止把非法草稿隐藏保存进项目。 */
+  const lwDraftHas = !!(state.paramDraft && Object.prototype.hasOwnProperty.call(state.paramDraft, 'process.campbellLocalWall'));
+  if (val('process.gatingMode') === 'campbell' || (useDraft && lwDraftHas)) {
+    const lwRaw = val('process.campbellLocalWall');
+    const draftHas = useDraft && lwDraftHas;
+    const savedP = proj.get('process.campbellLocalWall');
+    const lwSrc = draftHas ? ((lwRaw === '' || lwRaw === null || lwRaw === undefined) ? null : SRC.USER_INPUT) : (savedP ? savedP.src : null);
+    const wallAuto = val('process.wallUsed') || val('geometry.wallAvg') || 10;
+    const lwRes = resolveCampbellLocalWall({ raw: lwRaw, src: lwSrc, wallAuto });
+    if (!lwRes.ok) {
+      out.push({
+        path: 'process.campbellLocalWall',
+        msg: tr('局部壁厚必须为大于 0 的有限数字（mm）；留空表示自动采用模型识别的主体壁厚'),
+      });
+    }
+  }
   return out;
 }
 const paramsReady = () => paramIssues(false).length === 0;
@@ -438,7 +516,7 @@ export function render(container) {
         <h1 class="page-title dc-tb-title" title="${esc(tr('dc.sub'))}">${tr('dc.title')}</h1>
         <div class="dc-tbgrp" id="dc_tbModel">
           <span class="chip" id="dc_stlStatus" hidden></span>
-          <button type="button" class="btn btn-ghost dc-tb" id="dc_replaceStl" hidden>📥 ${tr('导入 STL')}</button>
+          <button type="button" class="btn btn-ghost dc-tb" id="dc_replaceStl" title="${esc(tr('支持 STL / STEP / STP'))}" hidden>📥 ${tr('导入 STL')}</button>
           <button type="button" class="btn btn-ghost dc-tb" id="dc_deleteStl" hidden>🗑️ ${tr('删除 STL')}</button>
         </div>
         <span class="dc-topbar-spacer"></span>
@@ -473,10 +551,10 @@ export function render(container) {
           <div class="dc-stage">
             <div id="dc_importZone" class="dc-import-zone">
               <div class="dc-import-icon">📂</div>
-              <div class="dc-import-title">${tr('导入 STL 模型开始工艺设计')}</div>
-              <div>${tr('拖拽 STL 到此处，或')} <button type="button" class="btn btn-primary" id="dc_pick">${tr('选择 STL 文件')}</button></div>
-              <div class="field-hint" style="margin-top:6px">${tr('支持 Binary / ASCII STL · 完全本地解析 · 数据不出本机')}</div>
-              <input type="file" id="dc_file" accept=".stl" hidden>
+              <div class="dc-import-title">${tr('导入 STL / STEP 模型开始工艺设计')}</div>
+              <div>${tr('拖拽 STL / STEP / STP 到此处，或')} <button type="button" class="btn btn-primary" id="dc_pick" title="${esc(tr('支持 STL / STEP / STP'))}">${tr('选择 STL 文件（STEP/STP）')}</button></div>
+              <div class="field-hint" style="margin-top:6px">${tr('支持 Binary / ASCII STL · STEP/STP 本地转换 · 数据不出本机')}</div>
+              <input type="file" id="dc_file" accept=".stl,.step,.stp" hidden>
             </div>
             <div id="dc_view3d" class="dc-view3d" hidden>
               <!-- ⚠⚠ 146.txt §五：**视口浮层控件必须是 #dc_view3dBox 的兄弟节点，绝不能放进它内部**。
@@ -591,15 +669,15 @@ export function render(container) {
   // 导入 STL
   const fileEl = container.querySelector('#dc_file');
   container.querySelector('#dc_pick').addEventListener('click', () => fileEl.click());
-  fileEl.addEventListener('change', () => { if (fileEl.files[0]) importFile(container, fileEl.files[0]); });
+  fileEl.addEventListener('change', () => { if (fileEl.files[0]) handleModelFile(container, fileEl.files[0]); });
   const zone = container.querySelector('#dc_importZone');
   zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drag'); });
   zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
   zone.addEventListener('drop', (e) => {
     e.preventDefault(); zone.classList.remove('drag');
     const f = e.dataTransfer?.files?.[0];
-    if (f && /\.stl$/i.test(f.name)) importFile(container, f);
-    else if (f) showToast(tr('⚠️ 仅支持 .stl 文件'));
+    if (f && modelFileKind(f.name)) handleModelFile(container, f);
+    else if (f) showToast(tr('⚠️ 仅支持 .stl / .step / .stp 文件'));
   });
   // STL 替换 / 删除
   container.querySelector('#dc_replaceStl').addEventListener('click', () => fileEl.click());
@@ -684,8 +762,8 @@ export function render(container) {
      material.family       必需 · 无 STL 来源、无可靠默认值        → 可编辑（必填）
      geometry.blankWeightKg 必需 · 由体积×固态密度派生，可上调     → 可编辑（门禁项）
      geometry.unit         必需 · STL 不带单位                     → 可编辑（改了重写几何派生量）
-     process.wallUsed      STL 自动（bodyWallOf → bodyRefOf 回写） → 可编辑（gating 浇注时间 / 无热结时 wallHot 基准）
-     process.mcHotspot     STL 自动（最大热结 Mc）                 → 可编辑（riser 的 Mc；门禁读它）
+     process.wallUsed      STL 自动（bodyWallOf → bodyRefOf 回写） → 可编辑（gating 浇注时间 / wallHot 结构参考）
+     process.mcHotspot     STL 自动（最大热结 Mc）                 → 可编辑（riser 的 Mc；NO_HOTSPOT 时仅人工输入）
      process.hsPick        用户输入                                → 可编辑（多热结分别设计冒口）
      process.riserShape    默认 cyl                                → 可编辑（RISER_SHAPES 4 种；唯一入口）
      process.riserHeight   RH（冒口顶面高出铸件顶面）/ 用户指定     → 可编辑（gating 的 rh；不再由冒口自动回写）
@@ -717,8 +795,7 @@ function paramFields() {
   return [
     /* ---- ② 分析条件（真正影响分析的必要条件） ---- */
     { mod: 'cond', path: 'material.family', label: tr('材料大类'), kind: 'select', options: FAM, required: true,
-      placeholder: tr('请选择材料大类'),
-      hint: tr('STL 只能给出几何，识别不出材料；未指定时无法计算密度/重量。') },
+      placeholder: tr('请选择材料大类') },
     { mod: 'cond', path: 'process.wallUsed', label: tr('主体壁厚（浇注时间用）'), kind: 'number', unit: 'mm', restore: true,
       hint: tr('自动 = STL 可信主体壁厚（V3 采样链）；也可按工艺判断改为代表壁厚。') },
     { mod: 'cond', path: 'geometry.blankWeightKg', label: tr('毛坯重量（含加工余量，计算口径）'), kind: 'number', unit: 'kg', required: true, restore: true,
@@ -726,42 +803,85 @@ function paramFields() {
     { mod: 'cond', path: 'geometry.unit', label: tr('模型单位'), kind: 'select', options: ['mm', 'cm', 'm', 'inch'], system: 'unit',
       hint: tr('STL 不带单位；非 mm 建模时在此改，保存后再点 ④「分析」重算。') },
     /* ---- ③ 冒口设计 ---- */
-    { mod: 'riser', path: 'process.mcHotspot', label: tr('热节模数 Mc（冒口设计依据）'), kind: 'number', unit: 'mm', mcRow: true, restore: true,
-      hint: tr('自动 = STL 检出的最大热结模数（热结 H1）。检出多个热结时可分别勾选、分别设计。') },
+    { mod: 'riser', path: 'process.mcHotspot', label: tr('热节模数 Mc'), kind: 'number', unit: 'mm', mcRow: true, restore: true,
+      hint: tr('未识别到可靠热节时，请由工程师人工填写并确认。') },
     { mod: 'riser', path: 'process.riserShape', label: tr('冒口形状'), kind: 'select', shapeRow: true },
+    /* V2.3.0（332.txt R阶段）：可选冒口体积补缩校核输入 Vc（mm³）——默认不填写/不启用；
+       任务346：仅在无热节行（人工单热节）时作为唯一 VC 输入显示；有热节行时由逐热节独立 VC 行承载。 */
+    { mod: 'riser', path: 'process.riserVolumeMm3', label: tr('补缩区体积 Vc（可选）'), kind: 'number', unit: 'mm³', volumeCheckRow: true,
+      placeholder: tr('不填＝不校核'),
+      hint: tr('该冒口负责补缩的铸件区域体积（mm³）；留空或 0 不校核。') },
     /* S5-05：H/D 设计输入。四档与独立冒口计算器一致；球形不使用（H ≡ D），
-       由 fieldHtml 按当前形状隐藏。默认 1.0 保持既有结果。 */
+       由 fieldHtml 按当前形状隐藏。默认 1.0 保持既有结果。任务346：移除操作提示。 */
     { mod: 'riser', path: 'process.hdRatio', label: tr('H/D（高度 / 直径）'), kind: 'select', numeric: true, hdRow: true,
-      options: [['0.8', '0.8（矮胖）'], ['1.0', '1.0（适中）'], ['1.2', '1.2（瘦高）'], ['1.5', '1.5（细长）']],
-      hint: tr('设计输入：改变 H/D 会改变 D、H 与 Vr；保存后点顶部 ④「分析并查看结果」才更新结果。') },
+      options: [['0.8', '0.8（矮胖）'], ['1.0', '1.0（适中）'], ['1.2', '1.2（瘦高）'], ['1.5', '1.5（细长）']] },
     /* ---- ③ 浇注系统设计 ---- */
-    { mod: 'gating', path: 'process.pourPos', label: tr('浇注位置'), kind: 'select', options: ['顶注', '中注', '底注'], diagramRow: true,
+    /* V2.3.0（332.txt C1；334.txt 1）：计算模式选择——放在浇注系统设计最上方；默认经典，老项目缺省即经典。
+       334：由原生 select 下拉改为与过滤网一致的常驻展开式单选（radioString 保留 'classic'/'campbell' 字符串值）。
+       切换只改模式参数，经典/Campbell 参数各自保留在 CastingProject，不互相覆盖。 */
+    { mod: 'gating', path: 'process.gatingMode', label: tr('浇注系统计算模式'), kind: 'radio', radioString: true, gatingModeRow: true,
+      options: [['classic', tr('经典浇注系统（默认）')], ['campbell', tr('Campbell新型浇注系统')]],
+      hint: tr('经典模式沿用现有奥赞公式与企业规则，结果不变；Campbell 模式为简化速算，两者结果不可混拼。'),
+      helpFold: {
+        summary: tr('了解两种计算模式'),
+        body: tr('经典浇注系统：沿用现有奥赞公式与企业浇注规则，按直、横、内比例计算浇道尺寸、流速与排气，结果与现行工艺口径一致。\nCampbell 新型浇注系统：基于 Campbell 思想的简化速算（非原著完整方法），按产品与冒口总重和浇注时间估算内浇口面积与浇道尺寸，适合前期快速估算；与经典结果不可混拼。'),
+      } },
+    { mod: 'gating', path: 'process.pourPos', label: tr('浇注位置'), kind: 'select', options: ['顶注', '中注', '底注'], diagramRow: true, classicOnly: true,
       hint: tr('决定 P 值与平均静压头 Hp。') },
-    { mod: 'gating', path: 'process.Ho', label: tr('内浇道至上箱面距离 Ho'), kind: 'number', unit: 'mm', placeholder: tr('未填按 150 计'),
+    { mod: 'gating', path: 'process.Ho', label: tr('内浇道至上箱面距离 Ho'), kind: 'number', unit: 'mm', placeholder: tr('未填按 150 计'), classicOnly: true,
       hint: tr('需结合造型方案确定（STL 无法识别分型面）。') },
-    { mod: 'gating', path: 'process.ph', label: tr('铸件高度（浇注方向）ph'), kind: 'number', unit: 'mm', placeholder: tr('未填按 100 计'),
+    { mod: 'gating', path: 'process.ph', label: tr('铸件高度（浇注方向）ph'), kind: 'number', unit: 'mm', placeholder: tr('未填按 100 计'), classicOnly: true,
       hint: tr('与 RH 一起构成 C = ph + RH。') },
     /* R6-S3.1（154.txt §五.2）：RH 紧接 ph 之后，形成“铸件顶面 → 冒口顶面”的连续几何组。
        RH 是**浇注系统需要的几何高度差**，不是冒口总高 H；由用户按实际冒口位置指定。
        唯一存储仍是 `process.riserHeight`（gating 的 rh / C = ph + rh 读它），不建第二份。
        自定义渲染：`rhEditHtml()`（用户值 + 参考值 + 来源 + 复核提示 + 测量基准图）。 */
-    { mod: 'gating', path: 'process.riserHeight', label: tr('RH（冒口顶面高出铸件顶面）'), kind: 'number', unit: 'mm', rhRow: true,
+    { mod: 'gating', path: 'process.riserHeight', label: tr('RH（冒口顶面高出铸件顶面）'), kind: 'number', unit: 'mm', rhRow: true, classicOnly: true,
       hint: tr('浇注系统按 C = ph + RH 与平均静压头 Hp 使用。RH 不是冒口自身总高 H：顶冒口直接坐在铸件顶面时二者才相等；侧冒口/冒口座按实际高度差填。底注时现有公式的 Hp 不随 RH 变化。') },
-    { mod: 'gating', path: 'process.ratioKey', label: tr('浇注系统比例（直 : 横 : 内）'), kind: 'select', ratioRow: true,
+    { mod: 'gating', path: 'process.ratioKey', label: tr('浇注系统比例（直 : 横 : 内）'), kind: 'select', ratioRow: true, classicOnly: true,
       hint: tr('未选定（自动）= 按材料与铸件重量推荐。封闭式阻流在内浇口，开放式阻流在直浇道。'), ratioHelp: true },
+    /* V2.3.0（330.txt 功能 B）：自定义比例三输入——仅 ratioKey 选「自定义」时显示；
+       初始建议值 1 / 2 / 2；复用 runGating 的 custom 分支（按最小值归一化）。 */
+    { mod: 'gating', path: 'process.ratioCustomS', label: tr('直浇道比例 S直'), kind: 'number', customRatioRow: true, classicOnly: true,
+      placeholder: '1',
+      hint: tr('自定义比例为截面积相对比例（直 : 横 : 内），三项均须为大于 0 且不超过 {max} 的有限数字，最大/最小不得超过 {spread}；等比缩放等价（如 2 : 4 : 4 = 1 : 2 : 2）。自定义比例下：企业 R7 审核上限按 1.5 m/s 显示；未手动选择横浇道截面时自动采用标准梯形。', [CUSTOM_RATIO_MAX, CUSTOM_RATIO_MAX_SPREAD]) },
+    { mod: 'gating', path: 'process.ratioCustomR', label: tr('横浇道比例 S横'), kind: 'number', customRatioRow: true, classicOnly: true,
+      placeholder: '2' },
+    { mod: 'gating', path: 'process.ratioCustomG', label: tr('内浇口比例 S内'), kind: 'number', customRatioRow: true, classicOnly: true,
+      placeholder: '2' },
+    /* V2.3.0（330.txt 功能 A）：过滤网有无——始终展开、直接可见（不进 <details>）；
+       默认不使用（false → 结果与改动前逐位一致）；使用 → runGating 内 fv = fvBase − 0.1。 */
+    { mod: 'gating', path: 'process.filterUsed', label: tr('过滤网'), kind: 'radio', radioRow: true, classicOnly: true,
+      options: [['false', tr('不使用')], ['true', tr('使用')]],
+      hint: tr('使用过滤网会降低流速系数，并影响阻流截面和浇道尺寸。'),
+      helpFold: {
+        summary: tr('了解过滤网的影响'),
+        body: tr('使用过滤网时，流速系数 fv −0.1（顶注 0.8→0.7 / 中注 0.6→0.5 / 底注 0.45→0.35），阻流截面 A 随之增大；浇注时间、浇注重量与静压头不变。影响：阻流截面、直/横/内浇道尺寸、内浇口流速、实际阻流位置判定与排气孔数。该系数依据企业《工艺设计说明书 V3.2.2》参数运算表，属于企业工艺参数，不是国家/行业统一标准。'),
+      } },
     /* S3：内浇道/横浇道/排气尺寸是**看到结果后再调**的设计参数，全部只在结果页编辑
        （结果页已有一组直写同一 CastingProject 的输入框）。参数面板不再重复一套入口，
        避免"同参数两处保存、两套保存语义"。这里仍由 calcManifest 用既有推荐值兜底。 */
     /* ---- ③ 生产条件（置顶分组：型腔数/预估出品率/造型线/铸造方法）---- */
     { mod: 'gating', group: 'prod', path: 'production.cavities', label: tr('型腔数（一模件数）'), kind: 'number', unit: tr('件'), placeholder: tr('未填按 1 计'),
       hint: tr('整模铸件重 = 单件 × 型腔数；浇注时间用整模重。') },
-    { mod: 'gating', group: 'prod', path: 'material.yieldSug', label: tr('预估出品率'), kind: 'number', unit: '%',
-      hint: tr('用于反算浇注重量 G 的预估/目标值；不是实称最终出品率。') },
-    { mod: 'gating', group: 'prod', path: 'production.line', label: tr('造型线'), kind: 'select', options: ['不指定', '垂直线', '水平线'],
+    /* V2.3.0（336.txt A）：预估出品率、造型线只在经典模式使用（Campbell 计算/结果不读取）；
+       复用 classicOnly 在 Campbell 下隐藏，不删除字段/不改默认值/不清已存值，切回经典恢复。 */
+    { mod: 'gating', group: 'prod', path: 'material.yieldSug', label: tr('预估出品率'), kind: 'number', unit: '%', classicOnly: true,
+      hint: tr('当前为预估出品率，实际生产后可根据真实出品率修改，并重新回算。') },
+    { mod: 'gating', group: 'prod', path: 'production.line', label: tr('造型线'), kind: 'select', options: ['不指定', '垂直线', '水平线'], classicOnly: true,
       hint: tr('影响出品率参考区间。') },
     { mod: 'gating', group: 'prod', path: 'production.method', label: tr('铸造方法'), kind: 'select',
       options: ['不指定', '砂型 · 机器造型/壳型', '砂型 · 手工造型', '金属型（重力/低压）', '压力铸造', '熔模铸造'],
       hint: tr('决定加工余量推荐等级（GB/T 6414）。') },
+    /* 任务344：内浇口连接处局部壁厚——参数面板为唯一编辑入口（结果页只读显示采用值与来源）；
+       空值=自动采用模型识别主体壁厚（非 0）；显式 0/负/非法拦截；换 STL 清空回自动。 */
+    { mod: 'gating', path: 'process.campbellLocalWall', label: tr('内浇口连接处局部壁厚（mm）'), kind: 'number', campbellOnly: true, localWallRow: true,
+      placeholder: tr('留空＝自动采用模型识别的主体壁厚'),
+      hint: tr('填写内浇口连接处的实际铸件壁厚；留空时自动采用主体壁厚。'),
+      helpFold: {
+        summary: tr('局部壁厚怎么取？'),
+        body: tr('用于确定内浇口厚度及相关尺寸。建议填写内浇口连接位置的实际铸件壁厚；留空时自动采用模型识别的主体壁厚。\n自动厚度 = max(3 mm, 局部壁厚 ÷ 2)（项目规则，最小 3 mm）；局部壁厚小于 6 mm 时受 3 mm 下限限制，请复核。'),
+      } },
   ];
 }
 
@@ -769,6 +889,12 @@ function paramFields() {
 function dlgValue(f) {
   if (state.paramDraft && Object.prototype.hasOwnProperty.call(state.paramDraft, f.path)) return state.paramDraft[f.path];
   if (f.system === 'unit') return state.unit;
+  /* 299：NO_HOTSPOT 下旧分析遗留的自动 mcHotspot 不得显示在输入框里。
+     只有用户显式值（USER_OVERRIDE / USER_INPUT）才显示；自动值一律当作空。 */
+  if (f.path === 'process.mcHotspot' && proj.getV('hotspots.status') === 'NO_HOTSPOT') {
+    const p = proj.get(f.path);
+    if (!p || (p.src !== SRC.USER_OVERRIDE && p.src !== SRC.USER_INPUT)) return 0;
+  }
   /* 149 §五：待恢复的字段，输入框先显示"恢复后会变成的自动原值"。
      这只是**预览**（`proj` 一字未改），保存时才真正走 `restoreAutoValue()`。 */
   if (restorePending(f.path)) {
@@ -798,8 +924,19 @@ const dlgDirtyCount = () => (state.paramDraft ? Object.keys(state.paramDraft).le
    `sub`  仅对 'param' 有效：'riser' | 'gating'（对应 `state.paramTab`）。
    草稿**只在会话起点建立**：从 ② 切到 ③（或点流程条来回跳）**不重新起稿**，
    否则用户刚填的值会在切换步骤的一瞬间无声消失（§3.4 明令禁止静默丢失）。 */
+function ensurePanelVisible(container) {
+  /* 任务346：结果视图下右侧任务面板被 CSS 隐藏；从结果页点击顶部流程「分析条件 / 工艺参数」
+     或顶部参数入口时，先把工作区切回模型视图，让面板真实可见（不清结果/不丢输入）。
+     setWorkspaceView 只改 data-wsview / state.wsView 并刷新外壳，不触碰 STL、参数、
+     热节选择或多热节/Campbell 数据依赖。 */
+  if (container && container.querySelector('#dc_ws')?.dataset.wsview === 'results') {
+    setWorkspaceView(container, 'model');
+  }
+}
+
 function openParamPanel(container, step, focusPath) {
   const target = step === 'cond' ? 'cond' : 'param';
+  ensurePanelVisible(container);
   if (!state.paramDraft) {                     // 仅当本会话还没有草稿时才起稿
     state.paramDraft = {};
     state.draftRestore = new Set();            // 待恢复意图同生命周期（§五）
@@ -859,20 +996,31 @@ function renderParamPanel(container, focusPath) {
   const issues = paramIssues(true);   // §3.4：保存按钮看**草稿**（否则刚填上必填项也存不下去）
   const issueMsg = (path) => issues.find(i => i.path === path)?.msg || '';
   const fields = paramFields();
+  const ratioCurCustom = dlgValue({ path: 'process.ratioKey' }) === RATIO_CUSTOM_KEY;
+  const modeCamp = dlgValue({ path: 'process.gatingMode' }) === 'campbell';
   /* R6-S3（153.txt §五/§六）：界面标题不再用 B/C 当主标题；它们只是内部子模块键。 */
   const MODS = [
     { k: 'cond', t: tr('分析条件'), sub: tr('材料 / 壁厚 / 毛坯重量 / 单位') },
-    { k: 'riser', t: tr('冒口设计'), sub: tr('热结选择 / Mc / 形状 / H/D') },
-    { k: 'gating', t: tr('浇注系统设计'), sub: tr('生产条件 / RH / 浇注方向 / 比例') },
+    { k: 'riser', t: tr('冒口设计'), sub: '' },
+    { k: 'gating', t: tr('浇注系统设计'), sub: '' },
   ];
 
   /* ★★ S2.2-B 修复（保留）：热结勾选/逐项 Mc 的编辑必须以**当前草稿**为基，
      不能以项目里的已保存值为基。否则连续勾选两个热结时，第二次勾选会用项目里的
      旧数组重算 ⇒ 第一次的勾选被静默丢掉（实测：H1+H2 一起勾，保存后只剩 H2）。
      它现在也供 Mc 区块读取"本次到底采用哪些热结"。 */
-  const currentPicks = () => (state.paramDraft && 'process.hsPick' in state.paramDraft)
-    ? (state.paramDraft['process.hsPick'] || []).slice()
-    : (proj.getV('process.hsPick') || []).slice();
+  const currentPicks = () => {
+    const raw = (state.paramDraft && 'process.hsPick' in state.paramDraft)
+      ? (state.paramDraft['process.hsPick'] || [])
+      : (proj.getV('process.hsPick') || []);
+    // 301 B1：勾选只在 status=ok 时生效（与 calcManifest 同一条门禁），
+    //   否则 NO_HOTSPOT/ERROR 下残留 hsPick 会让 UI 显示“参与冒口”但计算已阻断。
+    if ((proj.getV('hotspots.status') || 'none') !== 'ok') return [];
+    // 299：状态切到 NO_HOTSPOT 后，旧项目的 hsPick 可能残留；只把仍存在于当前
+    // hotspots.items 的勾选当作有效选择，避免 UI 显示已不存在的热结 Mc。
+    const ids = new Set((proj.getV('hotspots.items') || []).map(h => h.id));
+    return raw.filter(p => p && ids.has(p.id)).slice();
+  };
   /** 草稿内热结选择变化后，就地更新“本次设计采用 Mc”（不重渲染，避免丢逐热结输入焦点）。
       只有当从“无勾选”切到“有勾选”（或反之）时才需要重渲染主 Mc 输入/只读块的形态。 */
   const refreshMcAdopted = (picks) => {
@@ -886,15 +1034,37 @@ function renderParamPanel(container, focusPath) {
     const hsStatus = proj.getV('hotspots.status') || 'none';
     const hs = proj.getV('hotspots.items') || [];
     const picks = currentPicks();
+    const isUser = (p) => !!p && (p.src === SRC.USER_OVERRIDE || p.src === SRC.USER_INPUT) && p.v > 0;
     if (picks.length) {
       const primary = picks.reduce((a, b) => (b.mc > a.mc ? b : a), picks[0]);
       return { value: primary?.mc ?? 0, label: tr('已勾选 {n} 个热结，主冒口取 Mc 最大者', [picks.length]), path: null, blocked: false };
     }
     if (hsStatus === 'ok' && hs.length) {
-      const maxMc = Math.max(...hs.map(h => h.mc || 0));
+      // 301 A1：与写入 process.mcHotspot 的选值规则共用同一个纯函数（最大 design）。
+      const maxMc = autoMainMc(hs);
       return { value: maxMc, label: tr('STL 自动识别（最大热结 Mc）'), path: 'process.mcHotspot', blocked: false };
     }
+    if (hsStatus === 'NO_HOTSPOT') {
+      // 299：不再把 wallHot 自动值当作 Mc。只有用户显式填过 mcHotspot（当前入口）
+      //   或旧版 wallHot（历史人工值）才显示为可用值。
+      const mcP = proj.get('process.mcHotspot');
+      const wallP = proj.get('process.wallHot');
+      const manual = isUser(mcP) ? { p: mcP, path: 'process.mcHotspot' }
+        : isUser(wallP) ? { p: wallP, path: 'process.wallHot' } : null;
+      if (manual) {
+        return { value: manual.p.v, label: tr('工程师人工确认值'), path: manual.path, blocked: false, manual: true, noHotspot: true };
+      }
+      return {
+        value: null,
+        label: tr('未识别到可靠热节：没有可自动确认的 Mc，请人工填写'),
+        path: 'process.mcHotspot', blocked: true, manual: false, noHotspot: true,
+      };
+    }
     if (hsStatus === 'INSUFFICIENT_RESOLUTION' || hsStatus === 'LOW_CONFIDENCE') {
+      return { value: null, label: tr('热结分析未给出可靠结果，需人工指定 Mc'), path: null, blocked: true };
+    }
+    // 301 B1：ERROR / ok 但无热结 / 其他未知状态，不能回落成 wallHot 参考值。
+    if (hsStatus !== 'none') {
       return { value: null, label: tr('热结分析未给出可靠结果，需人工指定 Mc'), path: null, blocked: true };
     }
     const wallHot = proj.getV('process.wallHot') || 0;
@@ -910,8 +1080,9 @@ function renderParamPanel(container, focusPath) {
       : (dlgValue({ path: 'process.mcHotspot' }) > 0 ? dlgValue({ path: 'process.mcHotspot' }) : info.value);
     const adoptedTxt = adopted > 0 ? fmt(adopted, 2) + ' mm' : '—';
     const eq = adopted > 0 && info.value > 0 && Math.abs(adopted - info.value) < 1e-9;
+    const stateTxt = adopted > 0 && info.value > 0 ? (eq ? tr('（等于自动值）') : tr('（已修正）')) : '';
     return `<div class="dc-dlg-note dc-mc-adopt">
-      ${tr('自动/参考 Mc：')}<b>${autoTxt}</b>（${esc(info.label)}） · ${tr('本次采用：')}<b data-mc-adopted><span data-mc-adopted-val>${adopted > 0 ? fmt(adopted, 2) : '—'}</span>${adopted > 0 ? ' mm' : ''}</b><span data-mc-adopted-state>${eq ? ' ' + tr('（等于自动值）') : ' ' + tr('（已修正）')}</span>
+      ${tr(info.manual ? '人工确认 Mc：' : '自动/参考 Mc：')}<b>${autoTxt}</b>（${esc(info.label)}） · ${tr('本次采用：')}<b data-mc-adopted><span data-mc-adopted-val>${adoptedTxt === '—' ? '—' : fmt(adopted, 2)}</span>${adopted > 0 ? ' mm' : ''}</b><span data-mc-adopted-state>${stateTxt ? ' ' + stateTxt : ''}</span>
     </div>`;
   };
 
@@ -934,7 +1105,10 @@ function renderParamPanel(container, focusPath) {
       ? state.results.riser.H : null;
     const refTxt = refRaw != null ? fmt(refRaw, 1) + ' mm' : '—';
     const badge = manual ? tr('用户指定') : tr('未指定');
-    return `<div class="dc-dlg-fld dc-rh-linked" data-rh-linked data-rh-src="${esc(src)}" data-rh-manual="${manual ? '1' : '0'}">
+    /* 336：RH 字段已声明 classicOnly:true，但它走 rhEditHtml 早返回分支，原先未带 data-classic-only/hidden，
+       syncGatingModeUi 无法隐藏；这里把既有 classicOnly 语义补齐到自定义 wrapper（不改字段/计算/值）。 */
+    const modeCamp = dlgValue({ path: 'process.gatingMode' }) === 'campbell';
+    return `<div class="dc-dlg-fld dc-rh-linked" data-rh-linked data-classic-only${modeCamp ? ' hidden' : ''} data-rh-src="${esc(src)}" data-rh-manual="${manual ? '1' : '0'}">
       <label>${esc(f.label)} <span class="chip dc-rh-badge${manual ? ' dc-chip-warn' : ''}">${esc(badge)}</span></label>
       <div class="f-row">
         <input class="field-input" type="number" step="any" id="${'dc_p_' + f.path.replace(/\./g, '_')}"
@@ -944,10 +1118,54 @@ function renderParamPanel(container, focusPath) {
       <div class="dc-dlg-note dc-rh-ref">${tr('本次冒口计算 H 参考：')}<b>${refTxt}</b>
         ${refRaw != null ? `<button type="button" class="dc-mini-btn" data-rh-use-ref="${esc(refRaw)}">${tr('采用此参考值')}</button>` : ''}</div>
       ${!manual ? `<div class="dc-hint-p1" role="status">⚠️ ${tr('RH 未指定：浇注系统按 RH = 0 计算，平均静压头 Hp 可能偏离实际。请按实际冒口位置填写。')}</div>` : ''}
-      ${manual ? `<div class="dc-dlg-note">${tr('已由用户指定：重算与更换 STL 后不覆盖；几何或冒口方案变化后请复核。')}</div>` : ''}
-      <div class="dc-dlg-note">${tr('冒口顶高于周边顶面的距离；未填按 0 计。')}</div>
-      ${f.hint ? `<div class="dc-dlg-note">${esc(f.hint)}</div>` : ''}
+      <div class="dc-dlg-note">${tr('冒口顶面高出铸件顶面的距离；未填按 0 计。')}</div>
+      <details class="dc-dlg-help" data-rh-help>
+        <summary>${tr('RH 是什么？怎么填？')}</summary>
+        <div class="dc-dlg-help-body">
+          ${f.hint ? `<div class="dc-dlg-note">${esc(f.hint)}</div>` : ''}
+          <div class="dc-dlg-note">${tr('RH 是冒口顶面高出铸件顶面的垂直距离，不是冒口总高 H；只有顶冒口直接坐在铸件顶面时二者才大致相等。')}</div>
+          ${manual ? `<div class="dc-dlg-note">${tr('已由用户指定：重算与更换 STL 后不覆盖；几何或冒口方案变化后请复核。')}</div>` : ''}
+        </div>
+      </details>
     </div>`;
+  };
+
+  /* V2.3.0（332.txt R4.7/R2/R3）：页面明确显示当前采用的 η、ε 及其来源性质
+     （按当前草稿优先的冒口形状 / 材料大类自动取值；Vr 自动取现有冒口几何体积；Vc 为用户输入）。 */
+  const riserVolumeNoteHtml = () => {
+    const shapeRaw = dlgValue({ path: 'process.riserShape' }) || 'cyl';
+    const fam = dlgValue({ path: 'material.family' }) || '';
+    const eta = riserVolumeEtaPct({ riserShape: shapeRaw });
+    const eps = riserVolumeEpsPct(fam);
+    const shapeName = shapeRaw === 'insulated' ? tr('发热/保温冒口（经验估算）') : tr((RISER_SHAPES[shapeRaw] || RISER_SHAPES.cyl).name);
+    const etaTxt = eta != null ? `${fmt(eta, 1)}%` : '—';
+    const epsTxt = eps != null ? `${fmt(eps, 2)}%` : '—';
+    const insNote = shapeRaw === 'insulated'
+      ? ' ' + tr('67% 为项目针对发热保温冒口采用的经验效率，实际产品与工艺可能存在差异；Vr 取现有发热/保温经验模型的几何体积，不新增物理模型。')
+      : '';
+    return `<div class="dc-dlg-note" data-volume-params>${tr('当前自动取值（体积校核）：η = {eta}（{shape}，项目经验参数，非行业标准/原著统一规定）；ε = {eps}（{mat}，项目现有体积收缩率参数，非所有牌号与工艺条件的固定值）。Vr 自动取现有冒口几何体积；Vc 为用户输入。', [etaTxt, shapeName, epsTxt, tr(fam || '—') || fam || '—'])}${insNote}</div>`;
+  };
+
+  /* 任务344：内浇口连接处局部壁厚——草稿/项目优先的统一解析（与 manifest 共用 resolveCampbellLocalWall）。
+     空值=自动采用主体壁厚；显式 0/负/非法=错误，不静默当 0。 */
+  const localWallInfo = () => {
+    const path = 'process.campbellLocalWall';
+    const draftHas = !!state.paramDraft && Object.prototype.hasOwnProperty.call(state.paramDraft, path);
+    const raw = dlgValue({ path });
+    const saved = proj.get(path);
+    const src = draftHas ? ((raw === '' || raw === null || raw === undefined) ? null : SRC.USER_INPUT) : (saved ? saved.src : null);
+    const wallAuto = Number(dlgValue({ path: 'process.wallUsed' }) || dlgValue({ path: 'geometry.wallAvg' }) || 10);
+    return { res: resolveCampbellLocalWall({ raw, src, wallAuto }), wallAuto, raw, draftHas };
+  };
+  const localWallCurrentHtml = () => {
+    const info = localWallInfo();
+    if (!info.res.ok) {
+      return tr('⚠️ 请输入大于 0 的局部壁厚，或留空自动采用主体壁厚。');
+    }
+    if (info.res.auto) {
+      return tr('当前采用：{v} mm（模型自动识别 · 主体壁厚 {w} mm）', [fmt(info.res.value, 3), fmt(info.wallAuto, 3)]);
+    }
+    return tr('当前采用：{v} mm（用户手动指定；保存并分析后生效）', [fmt(info.res.value, 3)]);
   };
 
   const fieldHtml = (f) => {
@@ -955,6 +1173,10 @@ function renderParamPanel(container, focusPath) {
     const v = dlgValue(f);
     const bad = issueMsg(f.path);
     const p = proj.get(f.path);
+    /* 299：NO_HOTSPOT 的旧自动 mcHotspot 不显示来源徽章（它已不是本次 Mc 来源）；
+       只有用户显式值才继续展示“用户输入/用户修改”。 */
+    const pForTag = (f.mcRow && proj.getV('hotspots.status') === HS_STATUS.NO_HOTSPOT
+      && !(p && (p.src === SRC.USER_OVERRIDE || p.src === SRC.USER_INPUT))) ? null : p;
     /* 稳定 id：`data-pf` 是行为钩子，`id` 供自动化测试与 label 关联（材料/单位沿用历史 id，
        让既有测试只需"先打开窗口"这一步改动）。 */
     const fid = f.system === 'unit' ? 'dc_m_unit' : (f.path === 'material.family' ? 'dc_m_family' : 'dc_p_' + f.path.replace(/\./g, '_'));
@@ -967,12 +1189,22 @@ function renderParamPanel(container, focusPath) {
     if (f.mcRow && picksNow.length) {
       const primary = picksNow.reduce((a, b) => (b.mc > a.mc ? b : a), picksNow[0]);
       ctrl = `<div class="dc-dlg-ro" data-mc-adopted><span data-mc-adopted-val>${fmt(primary?.mc, 2)}</span> mm ${tr('（主冒口 = 已勾选热结的最大 Mc；逐项值见下方热结行）')}</div>`;
+    } else if (f.kind === 'radio') {
+      /* V2.3.0（330.txt 功能 A）：过滤网「不使用 / 使用」两选一——直接可见，不用下拉。
+         334：模式选择复用同一组件；radioString 字段保留字符串值（classic/campbell），
+         其余字段（过滤网）继续按布尔值渲染，逻辑保持逐字不变。 */
+      const curVal = f.radioString ? String(v ?? '') : String(v === true || v === 'true');
+      const rname = 'dc_radio_' + f.path.replace(/\./g, '_');
+      ctrl = `<div class="dc-radio-group" role="radiogroup" aria-label="${esc(f.label)}" data-radio-group="${esc(f.path)}">
+        ${(f.options || []).map(([val, lab]) => `<label class="radio-label"><input type="radio" name="${esc(rname)}" value="${esc(val)}" data-pf="${esc(f.path)}" ${curVal === String(val) ? 'checked' : ''}> ${esc(lab)}</label>`).join('')}
+      </div>`;
     } else if (f.kind === 'select') {
       let opts;
       if (f.ratioRow) {
         const autoRec = recommendGatingRatio(matKeyOf(proj.getV('material.family') || '灰铁'), proj.getV('geometry.blankWeightKg') || 0);
         opts = [['', tr('自动推荐（按材料/重量 → {r}）', [tr(autoRec)])]]
-          .concat(Object.keys(RATIO_PRESETS).map(k => [k, `${tr(k)}　${RATIO_PRESETS[k].r.map(x => x.toFixed(2)).join(' : ')}`]));
+          .concat(Object.keys(RATIO_PRESETS).map(k => [k, `${tr(k)}　${RATIO_PRESETS[k].r.map(x => x.toFixed(2)).join(' : ')}`]))
+          .concat([[RATIO_CUSTOM_KEY, `✏️ ${tr('自定义（手动填写）')}`]]);
       } else if (f.shapeRow) {
         opts = Object.entries(RISER_SHAPES).map(([k, s]) => [k, tr(s.name)]);
         // R8：发热/保温冒口作为视图层经验选项，核心仍按普通圆柱基准计算（不改冻结算法）
@@ -995,12 +1227,17 @@ function renderParamPanel(container, focusPath) {
       </select>`;
     } else {
       const shown = (v === undefined || v === null || v === 0 || v === '') ? '' : String(v);
-      /* Mc 的自动值可能来自 wallHot（NO_HOTSPOT 时 mcHotspot 仍为 0）⇒ 输入框为空，
-         用 placeholder 把"自动采用值"显示出来，避免用户以为没有 Mc。 */
-      const mcPh = (f.mcRow && !picksNow.length && mcAutoInfo().value > 0)
-        ? fmt(mcAutoInfo().value, 2) + ' mm' : '';
+      /* 299：NO_HOTSPOT 不再有自动 Mc，输入框保持空；只有正常的自动来源
+         （ok 的 STL 值）才用 placeholder 提示。 */
+      const mcInfo = f.mcRow ? mcAutoInfo() : null;
+      const mcPh = (f.mcRow && !picksNow.length && !mcInfo.noHotspot && mcInfo.value > 0)
+        ? fmt(mcInfo.value, 2) + ' mm' : '';
+      const lwInfo = f.localWallRow ? localWallInfo() : null;
+      const phTxt = f.localWallRow
+        ? tr('留空＝自动采用模型识别的主体壁厚（当前 {v} mm）', [fmt(lwInfo.wallAuto, 3)])
+        : (f.placeholder || mcPh || tr('未填'));
       ctrl = `<input class="field-input" type="number" step="any" id="${fid}" data-pf="${esc(f.path)}"
-        value="${esc(shown)}" placeholder="${esc(f.placeholder || mcPh || tr('未填'))}">`;
+        value="${esc(shown)}" placeholder="${esc(phTxt)}">`;
 
     }
     const unit = f.unit ? `<span class="f-unit">${esc(f.unit)}</span>` : '';
@@ -1008,58 +1245,99 @@ function renderParamPanel(container, focusPath) {
        不包这一层的话，切形状后只能整面板重渲染才能换文案 —— 那会丢焦点，也会让用户
        在"下拉已变、下面还写着旧形状公式"的状态里以为切换没生效。 */
     const shapeHint = f.shapeRow ? `<div class="dc-shape-note" data-shape-note>${shapeNoteHtml(v)}</div>` : '';
-    /* P1：材料提示只在这里出现一次；材料变化由下方输入处理器就地刷新。 */
-    const familyTip = f.path === 'material.family'
-      ? `<div data-material-tip-host>${conditionMaterialTipHtml(v, proj.getV('hotspots.status'), proj.getV('hotspots.items') || [])}</div>`
-      : '';
-    const mcAuto = f.mcRow ? mcAutoHtml() : '';
-    const mcNote = f.mcRow ? mcSourceNote() : '';
+    /* 任务347：球铁材料提示已从分析条件区及冒口参数区移除，不在界面展示（helper 保留）。 */
+    const familyTip = '';
+    /* 任务346：Mc 的技术来源说明/自动值对照不再直接展示；必要状态由顶部流程/短提示给出。 */
+    const mcAuto = '';
+    const mcNote = '';
     /* S5-05/S6：H/D 是设计输入。只有球形没有独立 H/D 自由度；
        发热/保温沿用当前圆柱 H/D（164.txt 4.3），不再固定为 1、也不隐藏选择器。 */
     const hdSphereNote = f.shapeRow ? `<div class="dc-dlg-note" data-hd-sphere-note hidden>
       ${tr('球形冒口由球径唯一确定（H ≡ D），不存在独立的 H/D 设计自由度；H/D 选择器已隐藏。')}
     </div>` : '';
     /* 149 §二.2：帮助一律**按需展开**（<details>），常驻的只有字段名/单位/来源徽章/一行短说明，
-       所以"必要的字段含义和来源"不会因为折叠而消失（§二「不能完全隐藏」）。 */
+       所以"必要的字段含义和来源"不会因为折叠而消失（§二「不能完全隐藏」）。
+       任务346：长解释（计算模式/过滤网）改为默认折叠的 helpFold。 */
+    const helpFoldHtml = f.helpFold
+      ? `<details class="dc-dlg-help" data-help-fold="${esc(f.path)}"><summary>${esc(f.helpFold.summary)}</summary><div class="dc-dlg-help-body">${esc(f.helpFold.body).replace(/\n/g, '<br>')}</div></details>`
+      : '';
     const help = [
       f.ratioHelp ? ratioHelpHtml() : '',
       f.diagramRow ? gatingDiagramHtml(v) : '',
+      helpFoldHtml,
     ].join('');
     const restore = f.restore ? restoreRowHtml(f.path) : '';
-    return `<div class="dc-dlg-fld"${f.hdRow ? ' data-hd-field' : ''}>
-      <label>${esc(f.label)}${f.required ? ` <span class="dc-req">${tr('必填')}</span>` : ''}${p && !(f.mcRow && picksNow.length) ? srcTagHtml(p, !!state.mesh, { restorePath: f.restore ? f.path : null }) : ''}</label>
+    const vcHidden = f.volumeCheckRow && currentPicks().length > 1;
+    const fldAttrs = `${f.hdRow ? ' data-hd-field' : ''}${f.customRatioRow ? ' data-ratio-custom-field' : ''}${f.radioRow ? ' data-filter-field' : ''}${f.classicOnly ? ' data-classic-only' : ''}${f.campbellOnly ? ' data-campbell-only' : ''}${f.volumeCheckRow ? ' data-volume-field' : ''}${f.localWallRow ? ' data-localwall-field' : ''}${f.gatingModeRow ? ' data-gating-mode-row' : ''}`;
+    const fldHidden = ((f.customRatioRow && !ratioCurCustom) || (f.classicOnly && modeCamp) || (f.campbellOnly && !modeCamp) || vcHidden) ? ' hidden' : '';
+    const volumeNote = f.volumeCheckRow
+      ? `<details class="dc-dlg-help" data-volume-params-fold><summary>${tr('当前自动取值说明（体积校核）')}</summary><div class="dc-dlg-help-body">${riserVolumeNoteHtml()}</div></details>`
+      : '';
+    const volumeWarn = f.volumeCheckRow
+      ? `<div class="dc-dlg-warn" data-volume-warn${bad ? '' : ' hidden'}>${bad ? `⚠️ ${esc(bad)}` : ''}</div>`
+      : '';
+    const lwNote = f.localWallRow ? `<div class="dc-dlg-note" data-cg-localwall-current>${esc(localWallCurrentHtml())}</div>` : '';
+    const lwWarn = f.localWallRow
+      ? `<div class="dc-dlg-warn" data-localwall-warn${bad ? '' : ' hidden'}>${bad ? `⚠️ ${esc(bad)}` : ''}</div>`
+      : '';
+    return `<div class="dc-dlg-fld"${fldAttrs}${fldHidden}>
+      <label>${esc(f.label)}${f.required ? ` <span class="dc-req">${tr('必填')}</span>` : ''}${pForTag && !(f.mcRow && picksNow.length) ? srcTagHtml(pForTag, !!state.mesh, { restorePath: f.restore ? f.path : null }) : ''}</label>
       <div class="f-row">${ctrl}${unit}</div>
       ${f.hint ? `<div class="dc-dlg-note">${esc(f.hint)}</div>` : ''}
-      ${shapeHint}${hdSphereNote}${mcAuto}${mcNote}${restore}${help}${familyTip}
-      ${bad ? `<div class="dc-dlg-warn">⚠️ ${esc(bad)}</div>` : ''}
+      ${shapeHint}${hdSphereNote}${mcAuto}${mcNote}${restore}${help}${familyTip}${volumeNote}${volumeWarn}${lwNote}${lwWarn}
+      ${f.customRatioRow
+        ? `<div class="dc-dlg-warn" data-custom-warn="${esc(f.path)}"${bad ? '' : ' hidden'}>${bad ? `⚠️ ${esc(bad)}` : ''}</div>`
+        : ((f.volumeCheckRow || f.localWallRow) ? '' : (bad ? `<div class="dc-dlg-warn">⚠️ ${esc(bad)}</div>` : ''))}
     </div>`;
   };
+
+  /** 任务346：MC/VC 通俗说明集中在「热节选择与补缩校核」标题附近（短句 + 折叠详情）。 */
+  const mcVcIntroHtml = () => `<div class="dc-dlg-note dc-mcvc-intro" data-mc-vc-intro>${tr('MC（热节模数）越大，通常凝固越慢，是冒口设计的重要依据；VC（补缩区体积）填该冒口负责补缩的铸件区域体积（不是局部热节体积），选填。')}</div>
+    <details class="dc-dlg-help" data-mc-vc-help><summary>${tr('了解 MC 和 VC')}</summary><div class="dc-dlg-help-body">
+      <div class="dc-dlg-note">${tr('MC 反映热节的凝固特征：MC 越大，通常凝固越慢，是冒口设计的重要依据。')}</div>
+      <div class="dc-dlg-note">${tr('VC 是该冒口负责补缩的铸件区域体积（铸件毛坯体积，mm³），不是检测到的局部热节体积。')}</div>
+      <div class="dc-dlg-note">${tr('填写 VC 后，软件增加一项冒口补缩体积校核：比较冒口能提供的有效补缩量，与“VC + 冒口本身体积”需要的补缩量。留空仍可进行基于 MC 的冒口设计，但不进行这项体积校核。')}</div>
+      <div class="dc-dlg-note">${tr('结果含义：通过表示在当前 VC 下容量满足；不通过表示容量不足，仅作警告提示，不改变冒口尺寸和模数法结论；未填写表示未校核，不视为通过；输入非法或缺少有效冒口体积时无法校核。')}</div>
+      <div class="dc-dlg-note">${tr('多热节时，每个热节对应自己的 VC，分别校核，不能合并、复制、平均或共用。')}</div>
+    </div></details>`;
 
   const secHtml = (m) => {
     const list = fields.filter(f => f.mod === m.k);
     /* R6-S3.1：RH 不再单列在字段组顶部，而是按 `paramFields()` 的顺序紧跟在 ph 之后
        （154.txt §五.2：RH 放在 PH 下方，形成连续的几何参数分组）。 */
-    const head = list.filter(f => !f.group && !f.mcRow);
+    const hsItemsNow = proj.getV('hotspots.items') || [];
+    const hasHotspotRows = (proj.getV('hotspots.status') || 'none') === HS_STATUS.OK && hsItemsNow.length > 0;
+    const head = list.filter(f => !f.group && !f.mcRow && !f.gatingModeRow && !(m.k === 'riser' && f.volumeCheckRow));
     const prod = list.filter(f => f.group === 'prod');
     const mcF = list.find(f => f.mcRow);
-    if (!head.length && !prod.length && !mcF) return '';
+    const vcF = list.find(f => f.volumeCheckRow);
+    const modeF = list.find(f => f.gatingModeRow);
+    if (!head.length && !prod.length && !mcF && !modeF) return '';
     /* 153.txt §五.D：生产条件（型腔数 / 预估出品率 / 造型线 / 铸造方法）**置顶**到浇注系统设计，
        而不是像旧版一样挂在模块最末。它影响浇注重量、出品率参考与加工余量，属于前置条件。 */
     const prodBlock = prod.length ? `
       <div class="dc-dlg-subhead" data-group="prod"><b>${tr('生产条件')}</b><span class="chip">${tr('影响浇注重量 / 出品率 / 加工余量')}</span></div>
       <div class="dc-dlg-grid">${prod.map(fieldHtml).join('')}</div>` : '';
+    /* V2.3.0（332.txt C1）：计算模式选择放在「浇注系统设计」最上方（生产条件之前）。 */
+    const modeBlock = modeF ? `<div class="dc-dlg-grid dc-gating-mode">${fieldHtml(modeF)}</div>` : '';
     const modelLink = `<div class="dc-dlg-note dc-model-link">${tr('几何量由 STL 自动识别：')}
       <button type="button" class="dc-mini-btn" data-goto-model>① ${tr('模型与几何信息')}</button></div>`;
     return `<section class="dc-dlg-sec" id="dc_sec_${m.k}">
-      <div class="dc-dlg-sechead"><b>${esc(m.t)}</b><span class="chip">${esc(m.sub)}</span>
-        ${m.k === 'riser' ? `<span class="chip">${tr('冒口结果来自现有冒口计算器')}</span>` : ''}</div>
-      ${m.k === 'gating' ? prodBlock : ''}
+      <div class="dc-dlg-sechead"><b>${esc(m.t)}</b>${m.sub ? `<span class="chip">${esc(m.sub)}</span>` : ''}</div>
+      ${m.k === 'gating' ? modeBlock + prodBlock : ''}
       ${/* S2.2-B：热结选择是**冒口设计的输入**，放在冒口设计最上方；
-           它写草稿，保存后生效（分析由顶部 ④ 执行），与逐热结 Mc 共用同一个 `process.hsPick`。 */ ''}
-      ${m.k === 'riser' ? `<div class="dc-dlg-grid">${hotspotPickHtml()}${mcF ? fieldHtml(mcF) : ''}</div>` : ''}
+           它写草稿，保存后生效（分析由顶部 ④ 执行），与逐热结 Mc 共用同一个 `process.hsPick`。
+           任务346：热节选择与补缩校核集中组织；有热节行时隐藏重复的主 MC / 单 VC 字段，由各行独立承载。 */ ''}
+      ${m.k === 'riser' ? `<div class="dc-hsp-block" data-riser-hotspot-block>
+        <div class="dc-dlg-subhead"><b>${tr('热节选择与补缩校核')}</b></div>
+        ${mcVcIntroHtml()}
+        ${hasHotspotRows
+          ? hotspotPickHtml()
+          : `<div class="dc-dlg-grid">${mcF ? fieldHtml(mcF) : ''}${vcF ? fieldHtml(vcF) : ''}</div>`}
+      </div>` : ''}
       <div class="dc-dlg-grid">
         ${head.map(fieldHtml).join('')}
-        ${m.k === 'gating' ? `<div class="dc-dlg-note dc-edit-in-results">${tr('内浇道 / 横浇道 / 排气在「结果页 → 浇注系统设计」中调整（长度 / 孔数自动重算）；排气规则与浇注系统工程原则见结果页「详细信息」。')}</div>` : ''}
+        ${m.k === 'gating' ? `<div class="dc-dlg-note dc-edit-in-results" data-classic-only${modeCamp ? ' hidden' : ''}>${tr('内浇道 / 横浇道 / 排气在结果页 → 浇注系统设计中调整。')}</div>` : ''}
         ${m.k === 'cond' ? modelLink : ''}
       </div>
     </section>`;
@@ -1097,6 +1375,73 @@ function renderParamPanel(container, focusPath) {
     });
   };
   syncHdUi();
+  /* V2.3.0（330.txt 功能 B）：自定义比例三输入显隐 + 实时校验提示（不重渲染面板，保留输入焦点）。
+     · 仅当当前（草稿优先）ratioKey === '__custom' 时显示三个输入框；
+     · 校验结果与 paramIssues(true) 同源：非法标红 + 行内提示 + 保存按钮禁用。 */
+  const syncRatioCustomUi = () => {
+    const isCustom = dlgValue({ path: 'process.ratioKey' }) === RATIO_CUSTOM_KEY;
+    const camp = dlgValue({ path: 'process.gatingMode' }) === 'campbell';
+    panel.querySelectorAll('[data-ratio-custom-field]').forEach(el => { el.hidden = camp || !isCustom; });
+    const issues = paramIssues(true);
+    panel.querySelectorAll('[data-custom-warn]').forEach(el => {
+      const p = el.dataset.customWarn;
+      const msg = issues.find(i => i.path === p)?.msg || '';
+      el.hidden = !msg;
+      el.textContent = msg ? '⚠️ ' + msg : '';
+    });
+    panel.querySelectorAll('[data-ratio-custom-field] input[data-pf]').forEach(inp => {
+      inp.classList.toggle('bad', issues.some(i => i.path === inp.dataset.pf));
+    });
+  };
+  /* V2.3.0（332.txt C1）：模式切换显隐——Campbell 模式下隐藏经典专属字段（值仍保留在项目/草稿中）；
+     共享字段（材料、壁厚、毛坯重、型腔数、生产条件）保持可见。 */
+  const syncGatingModeUi = () => {
+    const camp = dlgValue({ path: 'process.gatingMode' }) === 'campbell';
+    panel.querySelectorAll('[data-classic-only]:not([data-ratio-custom-field])').forEach(el => { el.hidden = camp; });
+    panel.querySelectorAll('[data-campbell-only]').forEach(el => { el.hidden = !camp; });
+    panel.querySelectorAll('[data-campbell-params-note]').forEach(el => { el.hidden = !camp; });
+  };
+  /* V2.3.0（332.txt R阶段）：Vc 输入实时校验提示（与 paramIssues 同源）。 */
+  const syncVolumeUi = () => {
+    const issues = paramIssues(true);
+    const msg = issues.find(i => i.path === 'process.riserVolumeMm3')?.msg || '';
+    panel.querySelectorAll('[data-volume-warn]').forEach(el => {
+      el.hidden = !msg;
+      el.textContent = msg ? '⚠️ ' + msg : '';
+    });
+    const inp = panel.querySelector('[data-pf="process.riserVolumeMm3"]');
+    if (inp) inp.classList.toggle('bad', !!msg);
+    // 逐热节 Vc 警告同步（按 hsId）
+    panel.querySelectorAll('[data-dlg-hs-vc-warn]').forEach(el => {
+      const id = el.dataset.dlgHsVcWarn;
+      const m = issues.find(i => i.path === 'process.riserVcByHs' && i.hsId != null && String(i.hsId) === String(id))?.msg || '';
+      el.hidden = !m;
+      el.textContent = m ? '⚠️ ' + m : '';
+      const vin = panel.querySelector(`[data-dlg-hs-vc="${id}"]`);
+      if (vin) vin.classList.toggle('bad', !!m);
+    });
+  };
+  /* 任务344：局部壁厚实时校验/来源提示（与 paramIssues 同源；不重渲染保留焦点）。 */
+  const syncLocalWallUi = () => {
+    const issues = paramIssues(true);
+    const msg = issues.find(i => i.path === 'process.campbellLocalWall')?.msg || '';
+    panel.querySelectorAll('[data-localwall-warn]').forEach(el => {
+      el.hidden = !msg;
+      el.textContent = msg ? '⚠️ ' + msg : '';
+    });
+    const inp = panel.querySelector('[data-pf="process.campbellLocalWall"]');
+    if (inp) inp.classList.toggle('bad', !!msg);
+    const cur = panel.querySelector('[data-cg-localwall-current]');
+    if (cur) cur.textContent = localWallCurrentHtml();
+  };
+  const refreshVolumeNote = () => {
+    const host = panel.querySelector('[data-volume-params]');
+    if (host) host.outerHTML = riserVolumeNoteHtml();
+  };
+  syncGatingModeUi();
+  syncRatioCustomUi();
+  syncVolumeUi();
+  syncLocalWallUi();
 
   /** 草稿里"热结选择"的**唯一写入口**（勾选与逐项改 Mc 共用，保证两者不会各写各的） */
   const writeHsPickDraft = (list) => {
@@ -1107,13 +1452,19 @@ function renderParamPanel(container, focusPath) {
     else state.paramDraft['process.hsPick'] = sorted;
     refreshTaskFoot(container);
   };
-  const refreshHsNote = () => {
-    const el = panel.querySelector('[data-hs-pick-note]');
-    if (!el) return;
-    // 草稿里没有该键 = 与项目一致（writeHsPickDraft 的"改回原值就不记草稿"约定）⇒ 直接读项目
-    const picks = state.paramDraft && 'process.hsPick' in state.paramDraft
-      ? state.paramDraft['process.hsPick'] : (proj.getV('process.hsPick') || []);
-    el.innerHTML = hsPickNoteText(picks || []);
+  /** 逐热节 Vc 草稿唯一写入口（按 hsId 排序、与项目值相同则不记草稿）。 */
+  const writeVcByHsDraft = (list) => {
+    const base = proj.getV('process.riserVcByHs') || [];
+    const sorted = list.slice().sort((a, b) => Number(a.hsId) - Number(b.hsId));
+    const baseSorted = base.slice().sort((a, b) => Number(a.hsId) - Number(b.hsId));
+    state.paramDraft = state.paramDraft || {};
+    if (JSON.stringify(sorted) === JSON.stringify(baseSorted)) delete state.paramDraft['process.riserVcByHs'];
+    else state.paramDraft['process.riserVcByHs'] = sorted;
+    refreshTaskFoot(container);
+  };
+  const removeVcDraftForHs = (id) => {
+    const list = readVcByHsDraftOrProject().filter(e => e && e.hsId != null && String(e.hsId) !== String(id));
+    writeVcByHsDraft(list);
   };
 
   // 输入 → 草稿（**不写项目**）
@@ -1123,20 +1474,46 @@ function renderParamPanel(container, focusPath) {
     const handler = () => {
       const raw = el.value;
       let val;
-      if (f.kind === 'select') {
+      if (f.kind === 'radio') {
+        /* V2.3.0：过滤网单选（value 'true'/'false'）→ 布尔值写入草稿（不再走 parseFloat）。
+           334：radioString 字段（浇注系统计算模式）保留 raw 字符串 'classic'/'campbell'，
+           不能按布尔处理，否则两个选项都会落成 false。 */
+        val = f.radioString ? raw : (raw === 'true');
+      } else if (f.kind === 'select') {
         /* H/D 等数值下拉必须以 number 入草稿/proj：字符串 '1.0' 与 1 比较会造出幽灵草稿。 */
         val = f.numeric ? parseFloat(raw) : raw;
         if (f.numeric && !Number.isFinite(val)) return;
+      } else if (f.volumeCheckRow) {
+        /* V2.3.0（R阶段）：Vc 非法（如 1e309/非数字）不得静默变成 0——保留原串让校验拦截并提示。 */
+        if (raw === '') val = 0;
+        else { const n = Number(raw); val = Number.isFinite(n) ? n : raw; }
+      } else if (f.localWallRow) {
+        /* 任务344：留空=Auto 采用主体壁厚（不是 0）；显式 0/负/非数字保留原串让校验拦截。 */
+        if (raw.trim() === '') val = '';
+        else { const n = Number(raw.trim()); val = (Number.isFinite(n) && n > 0) ? n : raw.trim(); }
       } else { val = raw === '' ? 0 : parseFloat(raw); if (!Number.isFinite(val)) val = 0; }
+      const baseP = proj.get(path);
       const base = f.system === 'unit' ? state.unit : proj.getV(path);
       state.paramDraft = state.paramDraft || {};
-      // 改回原值 = 不算改动（否则"打开又改回来"会留下幽灵草稿）
-      if (String(val) === String(base ?? '')) delete state.paramDraft[path];
+      // 改回原值 = 不算改动（否则"打开又改回来"会留下幽灵草稿）；局部壁厚 Auto 哨兵 0 <-> 空视为同义
+      const baseCmp = (f.localWallRow && val === '' && baseP && baseP.v === 0
+        && baseP.src !== SRC.USER_INPUT && baseP.src !== SRC.USER_OVERRIDE) ? '' : base;
+      if (String(val) === String(baseCmp ?? '')) delete state.paramDraft[path];
       else state.paramDraft[path] = val;
+      /* V2.3.0（功能 B）：切回自动/预设时，隐藏的自定义三值草稿不再算作未保存修改
+         （草稿里若有自定义三值改动，用户已放弃自定义模式；落盘值仍保留在项目里下次可用）。 */
+      if (f.ratioRow && val !== RATIO_CUSTOM_KEY) {
+        for (const cp of CUSTOM_RATIO_PATHS) { delete state.paramDraft[cp]; state.draftRestore?.delete(cp); }
+      }
       /* 149 §五：手动改成别的值 = 放弃"恢复自动值"的意图（后一次操作覆盖前一次，
          不做"两个意图叠加"那种需要用户猜谁赢的规则）。 */
       state.draftRestore?.delete(path);
       panel.querySelector(`[data-undo-restore="${path}"]`)?.closest('.dc-restore-pending')?.remove();
+      /* V2.3.0：模式/自定义比例输入显隐与校验提示就地刷新（不重渲染）。 */
+      if (f.gatingModeRow) syncGatingModeUi();
+      if (f.ratioRow || f.customRatioRow || f.gatingModeRow) syncRatioCustomUi();
+      if (f.volumeCheckRow) syncVolumeUi();
+      if (f.localWallRow || f.path === 'process.wallUsed') syncLocalWallUi();
       /* 冒口形状：公式/补缩效率**立即**按当前草稿值刷新（S2.2-A）。
          只换这一个帮助节点，不重渲染整面板 ⇒ 下拉焦点与滚动位置都不动。
          文案来源仍是 `shapeNoteHtml()` → `RISER_SHAPES` / `RISER_EFF`（冻结模块的权威表）。 */
@@ -1145,6 +1522,7 @@ function renderParamPanel(container, focusPath) {
         if (host) host.innerHTML = shapeNoteHtml(val);
         syncHdUi();   // S5-05：球形隐藏 H/D，其余形状恢复
       }
+      if (f.shapeRow || f.path === 'material.family') refreshVolumeNote();
       /* R6-S3.1：RH 输入后立刻反映“用户指定 / 未指定”状态（不重渲染，保留输入焦点）。
          未填（0）仍是“未指定”，浇注系统按 0 计——不能因为用户点过输入框就假装已指定。 */
       if (f.rhRow) {
@@ -1170,43 +1548,29 @@ function renderParamPanel(container, focusPath) {
           el.textContent = adopted > 0 ? fmt(adopted, 2) : '—';
         });
         const st = panel.querySelector('[data-mc-adopted-state]');
-        const isAuto = num <= 0 || (info.value > 0 && Math.abs(num - info.value) < 1e-9);
-        if (st) st.textContent = isAuto ? ' ' + tr('（等于自动值）') : ' ' + tr('（已修正）');
-      }
-      /* P1：材料草稿变化立即刷新提示卡片；不重渲染面板，不影响草稿/焦点。 */
-      if (f.path === 'material.family') {
-        const host = panel.querySelector('[data-material-tip-host]');
-        if (host) host.innerHTML = conditionMaterialTipHtml(val, proj.getV('hotspots.status'), proj.getV('hotspots.items') || []);
+        if (st) {
+          if (adopted <= 0 || !(info.value > 0)) st.textContent = '';
+          else st.textContent = ' ' + (Math.abs(adopted - info.value) < 1e-9 ? tr('（等于自动值）') : tr('（已修正）'));
+        }
       }
       refreshTaskFoot(container);
     };
-    el.addEventListener(f.kind === 'select' ? 'change' : 'input', handler);
+    el.addEventListener((f.kind === 'select' || f.kind === 'radio') ? 'change' : 'input', handler);
   });
 
-  // 热结勾选（写草稿；保存时统一落盘）
+  // 热结勾选（写草稿；保存时统一落盘）——任务344：取消勾选时同时移除该 hsId 的 Vc 草稿，避免残留/错配。
+  // 勾选集合变化会影响主 Mc 形态、每行 Vc 输入框显隐与旧单值 Vc 显隐 ⇒ 直接重渲染面板（草稿保留）。
   panel.querySelectorAll('[data-dlg-hs]').forEach(cb => {
     cb.addEventListener('change', () => {
       const id = +cb.dataset.dlgHs;
       const items = proj.getV('hotspots.items') || [];
       const det = items.find(x => x.id === id)?.mc || 0;
       const base = currentPicks();
-      const hadPicks = base.length > 0;
       const rest = base.filter(p => p.id !== id);
       if (cb.checked && det > 0) rest.push({ id, mc: det });
       writeHsPickDraft(rest);
-      /* 149 §四：行内的「冒口设计 Mc」只在**该热结参与设计时**可编辑——
-         不勾选的热结在 calcManifest 里根本不计算（`picks.filter(...)`），
-         让它可编辑反而会造出一个"填了但不生效"的假入口。 */
-      const row = cb.closest('.dc-hsp');
-      const mcIn = row?.querySelector('[data-dlg-hs-mc]');
-      if (mcIn) { mcIn.disabled = !cb.checked; mcIn.value = cb.checked ? String(det) : ''; }
-      row?.querySelector('[data-dlg-hs-mc-reset]')?.remove();
-      refreshHsNote();
-      const now = currentPicks();
-      /* 0 ⇄ >0：主 Mc 的“可编辑输入 / 只读采用值”形态需要切换 ⇒ 重渲染；
-         已在多选状态内增减热结：只就地更新采用值。 */
-      if (hadPicks !== (now.length > 0)) renderParamPanel(container, null);
-      else refreshMcAdopted(now);
+      if (!cb.checked) removeVcDraftForHs(id);
+      renderParamPanel(container, null);
     });
   });
 
@@ -1223,7 +1587,10 @@ function renderParamPanel(container, focusPath) {
       const rest = base.filter(p => p.id !== id);
       rest.push({ id, mc: raw });
       writeHsPickDraft(rest);
-      refreshHsNote();
+      const det = (proj.getV('hotspots.items') || []).find(x => x.id === id)?.mc;
+      const row = inp.closest('.dc-hsp');
+      const resetBtn = row?.querySelector('[data-dlg-hs-mc-reset]');
+      if (resetBtn) resetBtn.hidden = !(det != null && Math.abs(raw - det) > 1e-9);
       refreshMcAdopted(currentPicks());
     });
   });
@@ -1237,9 +1604,30 @@ function renderParamPanel(container, focusPath) {
       const rest = base.filter(p => p.id !== id);
       rest.push({ id, mc: det });
       writeHsPickDraft(rest);
-      btn.remove();
-      refreshHsNote();
+      btn.hidden = true;
       refreshMcAdopted(currentPicks());
+    });
+  });
+
+  /* 任务344：逐热节 Vc 输入 —— 只写该 hsId 的草稿；空值=未填写（不当作 0）。
+     单项且存在旧单值回退时，显式清空写入 {hsId, vcMm3:null} 以覆盖旧单值，避免被旧值悄悄补回。 */
+  panel.querySelectorAll('[data-dlg-hs-vc]').forEach(inp => {
+    inp.addEventListener('input', () => {
+      const id = +inp.dataset.dlgHsVc;
+      const raw = inp.value.trim();
+      const picks = currentPicks();
+      const legacyVc = Number(proj.getV('process.riserVolumeMm3')) || 0;
+      const list = readVcByHsDraftOrProject().filter(e => e && e.hsId != null && String(e.hsId) !== String(id));
+      if (raw === '') {
+        if (picks.length === 1 && legacyVc > 0) list.push({ hsId: id, vcMm3: null });
+        // 其他情况：移除该 hsId 记录即为未填写
+      } else {
+        const n = Number(raw);
+        list.push({ hsId: id, vcMm3: Number.isFinite(n) ? n : raw });
+      }
+      writeVcByHsDraft(list);
+      inp.classList.remove('bad');
+      syncVolumeUi();
     });
   });
 
@@ -1351,7 +1739,7 @@ const canSaveDraft = () => true;
 
 /* ============================================================
    149 §三：Mc 来源说明 —— **判据必须是 `hotspots.status`，不是 `hotspots.items` 有没有**。
-   148-S0 §3.2 实测：原判据下 `LOW_CONFIDENCE` 显示成「来源：STL 热结检测（最大热结 H1）」、
+   148-S0 §3.2 实测：原判据下 `LOW_CONFIDENCE` 显示成「来源：STL 热结检测（最大设计 Mc）」、
    `INSUFFICIENT_RESOLUTION` 显示成「按主体壁厚 ÷ 2 估算」，**而这两态在 calcManifest 里是
    `return {blocked:true}`，根本不计算** —— 文字与真实计算路径相反。
    五态判定与文案统一由 `js/views/hsSourceNote.js`（纯函数，可单测）供给，
@@ -1374,7 +1762,7 @@ function mcSourceNote() {
      这两个固定枚举的 tr() 结果 —— 没有一处来自用户自由输入。（旧实现只 esc 主句、
      反而漏了后面那句 extra，口径本来就不统一。） */
   const cls = info.tone === 'bad' ? ' dc-dlg-note-bad' : info.tone === 'warn' ? ' dc-dlg-note-warn' : '';
-  /* `data-mc-src-note` 是**行为钩子**（与 `data-pf` / `data-hs-pick-note` 同一约定）：
+  /* `data-mc-src-note` 是**行为钩子**（与 `data-pf` 同一约定）：
      这一段是"当前 Mc 从哪来"的唯一权威说明，自动化断言必须能精确取到它，
      而不是在一堆 `.dc-dlg-note` 里挑——帮助块里也含"主体壁厚 ÷ 2"这类字样，挑错了会误判。 */
   /* ⚠ 插值参数里**也有中文串**（`hsSourceNote.statusText()` 给的状态名，如「未检出热结」）。
@@ -1425,6 +1813,10 @@ function shapeNoteHtml(shapeKey) {
 /** 「浇注比例怎么选？」+ 7 条适用范围（149 §二.2；正文与预设清单来自独立计算器同一份导出） */
 function ratioHelpHtml() {
   const cur = proj.getV('process.ratioKey') || '';
+  const curIsCustom = cur === RATIO_CUSTOM_KEY;
+  const curCustomNums = curIsCustom
+    ? [proj.getV('process.ratioCustomS'), proj.getV('process.ratioCustomR'), proj.getV('process.ratioCustomG')].map(formatRatioNumber).join(' : ')
+    : '';
   const rows = ratioHelpRows().map(r =>
     `<div class="dc-ratio-row"><b>${esc(r.key)}</b> · S直:S横:S内 = ${esc(r.ratio)}
       <div class="dc-ratio-applic">${tr('适用：')}${esc(r.applic)}${r.note ? `（${esc(r.note)}）` : ''}</div></div>`).join('');
@@ -1432,7 +1824,9 @@ function ratioHelpHtml() {
     <div class="dc-dlg-help-body">
       <div class="dc-dlg-note">${tr(RATIO_HELP_INTRO)}</div>
       <div class="dc-dlg-note">${tr(RATIO_HELP_AUTO)}</div>
-      ${cur ? `<div class="dc-dlg-note">${tr('当前采用「{k}」：{a}', [tr(cur), esc(RATIO_APPLIC[cur] || '—')])}</div>` : ''}
+      ${cur ? (curIsCustom
+        ? `<div class="dc-dlg-note">${tr('当前采用「自定义比例」：{a}', [curCustomNums])}</div>`
+        : `<div class="dc-dlg-note">${tr('当前采用「{k}」：{a}', [tr(cur), esc(RATIO_APPLIC[cur] || '—')])}</div>`) : ''}
       <div class="dc-dlg-help-sub">${tr('预设一览')}</div>
       ${rows}
       <div class="dc-dlg-help-tip">${tr(RATIO_HELP_TIP)}</div>
@@ -1480,55 +1874,72 @@ function restoreRowHtml(path) {
  *   · `calcManifest` 的多热结优先级与计算路径**没有任何改动**（§四末二条）——
  *     这里只是恢复"把值填进去"的入口，`picks.length ? … : …` 那一整套判定原样不动。
  */
+function readVcByHsDraftOrProject() {
+  const raw = (state.paramDraft && Object.prototype.hasOwnProperty.call(state.paramDraft, 'process.riserVcByHs'))
+    ? state.paramDraft['process.riserVcByHs']
+    : (proj.getV('process.riserVcByHs') || []);
+  return Array.isArray(raw) ? raw.slice() : [];
+}
+
 function hotspotPickHtml() {
   const items = proj.getV('hotspots.items') || [];
   if (!items.length) return '';
+  // 301 B1：非 ok 状态不提供“参与冒口”勾选入口——残留 hsPick 不会参与计算，
+  //   继续显示可编辑勾选会让用户误以为本次设计采用它。
+  if ((proj.getV('hotspots.status') || 'none') !== 'ok') return '';
   const picks = dlgValue({ path: 'process.hsPick' }) || [];
+  const vcList = readVcByHsDraftOrProject();
+  const legacyVc = Number(dlgValue({ path: 'process.riserVolumeMm3' })) || 0;
+  const vcIssues = paramIssues(true).filter(i => i.path === 'process.riserVcByHs');
   const rows = items.map((h, i) => {
     const pick = picks.find(p => p.id === h.id);
     const on = !!pick;
     const det = h.mc;
     const mc = on ? pick.mc : det;
     const changed = on && Math.abs(mc - det) > 1e-9;
-    return `<div class="dc-hsp${on ? ' on' : ''}">
+    const entry = vcList.find(e => e && e.hsId != null && String(e.hsId) === String(h.id));
+    const hasVcEntry = !!entry;
+    let vcShown = '';
+    if (on) {
+      if (hasVcEntry) vcShown = (entry.vcMm3 === null || entry.vcMm3 === undefined) ? '' : String(entry.vcMm3);
+      else if (picks.length === 1 && legacyVc > 0) vcShown = String(legacyVc);
+    }
+    const vcMsg = vcIssues.find(x => x.hsId != null && String(x.hsId) === String(h.id))?.msg || '';
+    return `<div class="dc-hsp${on ? ' on' : ''}" data-hs-row-id="${h.id}">
       <label class="dc-hsp-main">
         <input type="checkbox" data-dlg-hs="${h.id}" ${on ? 'checked' : ''}>
-        <span class="dc-hsp-id">H${i + 1}</span>
-        <span class="dc-hsp-sub">${tr('检出模数')} <b>${fmt(det, 1)}</b> mm
+        <span class="dc-hsp-id">H${h.id ?? i + 1}</span>
+        <span class="dc-hsp-sub">${tr('检出模数')} <b data-hsp-detected="${h.id}">${fmt(det, 1)}</b> mm
           · ${tr('区域')} ${fmt(h.regionVolumeCm3, 1)} cm³${h.confidence ? ` · ${tr('置信度')} ${Math.round(h.confidence * 100)}%` : ''}</span>
       </label>
       <span class="dc-hsp-edit">
-        <span class="dc-hsp-editlabel">✎ ${tr('冒口设计 Mc')}</span>
+        <span class="dc-hsp-editlabel">MC</span>
         <input type="number" step="any" min="0.1" class="field-input dc-hsp-mc" data-dlg-hs-mc="${h.id}"
           value="${esc(on ? String(mc) : '')}" placeholder="${esc(fmt(det, 1))}" ${on ? '' : 'disabled'}
-          title="${esc(tr('只改热结 H{n} 的冒口设计模数，不影响其他热结', [i + 1]))}">
+          aria-label="${esc(tr('热节 H{n} 的冒口设计模数 Mc（mm）', [h.id ?? i + 1]))}"
+          title="${esc(tr('只改热结 H{n} 的冒口设计模数，不影响其他热结', [h.id ?? i + 1]))}">
         <span class="f-unit">mm</span>
-        ${changed ? `<button type="button" class="dc-hsp-reset" data-dlg-hs-mc-reset="${h.id}"
-          title="${esc(tr('改回检出值 {v} mm', [fmt(det, 1)]))}">↺</button>` : ''}
+        <button type="button" class="dc-hsp-reset" data-dlg-hs-mc-reset="${h.id}" ${changed ? '' : 'hidden'}
+          title="${esc(tr('改回检出值 {v} mm', [fmt(det, 1)]))}">↺</button>
       </span>
+      <span class="dc-hsp-vc">
+        <span class="dc-hsp-editlabel">VC</span>
+        <input type="number" step="any" min="0" class="field-input dc-hsp-vc-in" data-dlg-hs-vc="${h.id}"
+          value="${esc(vcShown)}" placeholder="${esc(tr('选填'))}" ${on ? '' : 'disabled'}
+          aria-label="${esc(tr('热节 H{n} 的补缩区体积 Vc（mm³）', [h.id ?? i + 1]))}"
+          title="${esc(tr('热节 H{n} 对应冒口负责补缩区的铸件毛坯体积（mm³），只影响该热节校核', [h.id ?? i + 1]))}">
+        <span class="f-unit">mm³</span>
+      </span>
+      <div class="dc-dlg-warn dc-hsp-vc-warn" data-dlg-hs-vc-warn="${h.id}" ${vcMsg ? '' : 'hidden'}>${vcMsg ? '⚠️ ' + esc(vcMsg) : ''}</div>
     </div>`;
   }).join('');
-  return `<div class="dc-dlg-fld" style="grid-column:1/-1">
-    <label>${tr('热结选择（多热结分别设计）')}</label>
+  const multiNote = picks.length > 1
+    ? `<div class="dc-dlg-note" data-hs-vc-multi-note>${tr('已选 {n} 个热节：每个热节的 Vc 独立填写；留空不校核。', [picks.length])}</div>`
+    : '';
+  return `<div class="dc-dlg-fld dc-hsp-field" style="grid-column:1/-1">
     <div class="dc-hsp-list" style="display:flex;flex-direction:column;gap:4px">${rows}</div>
-    <div class="dc-dlg-note" data-hs-pick-note>${hsPickNoteText(picks)}</div>
+    ${multiNote}
   </div>`;
-}
-
-/** 热结选择的当前状态说明（勾选变了 / Mc 改了都要跟着更新，但不重渲染整窗以免丢焦点） */
-function hsPickNoteText(picks) {
-  if (!picks.length) return tr('当前为自动模式：按主热结 H1 设计冒口。勾选热结可为选中的每一个分别设计。');
-  const n = picks.length;
-  const edited = picks.filter(p => {
-    const det = (proj.getV('hotspots.items') || []).find(x => x.id === p.id)?.mc;
-    return det != null && Math.abs(p.mc - det) > 1e-9;
-  });
-  return (n === 1
-    ? tr('已选 1 个热结：冒口设计按该热结单独给出方案；未勾选的不计算。')
-    : tr('已选 {n} 个热结：冒口设计将分别给出对应方案；未勾选的不计算。', [n]))
-    + (edited.length
-      ? ' ' + tr('其中 {n} 个的 Mc 已改（保存后按「用户修改」记账）。', [edited.length])
-      : ' ' + tr('Mc 均为检出值。'));
 }
 
 /* ---------------- 保存（§3.4：这里才真正写入计算链；S4 起不分析） ----------------
@@ -1545,6 +1956,24 @@ function saveParamDraft(container, opts = {}) {
     showToast(tr('参数未发生变化'));
     return true;
   }
+  /* V2.3.0（330.txt 功能 B）：自定义比例非法时不得落盘（保存按钮已禁用；这里同时防住
+     "分析前自动保存"等其它入口把 0/负/非数/极端值写进项目）。 */
+  const invalidCustom = paramIssues(true).filter(i => CUSTOM_RATIO_PATHS.includes(i.path));
+  if (invalidCustom.length) {
+    showToast(tr('❌ 自定义比例无效：{r}', [invalidCustom.map(i => i.msg).join('；')]));
+    return false;
+  }
+  /* V2.3.0（332.txt R阶段 / 任务344）：补缩区体积 Vc（旧单值或逐热节）非法时不得落盘。 */
+  const invalidVolume = paramIssues(true).filter(i => i.path === 'process.riserVolumeMm3' || i.path === 'process.riserVcByHs');
+  if (invalidVolume.length) {
+    showToast(tr('❌ 补缩区体积输入无效：{r}', [invalidVolume.map(i => i.msg).join('；')]));
+    return false;
+  }
+  const invalidLocalWall = paramIssues(true).filter(i => i.path === 'process.campbellLocalWall');
+  if (invalidLocalWall.length) {
+    showToast(tr('❌ 局部壁厚输入无效：{r}', [invalidLocalWall.map(i => i.msg).join('；')]));
+    return false;
+  }
   // 单位必须**最先**应用：writeGeometryToProject 会把 geometry.* 全部按新单位重写，
   //   若先写别的参数再改单位，中间态会短暂错位（并可能被 refreshWeight 写坏重量）。
   const unitChanged = paths.includes('geometry.unit');
@@ -1560,12 +1989,43 @@ function saveParamDraft(container, opts = {}) {
        依据现有枚举的定义判定，不是为了一致而一致：
          · `USER_INPUT`   = 用户直接输入
          · `USER_OVERRIDE` = **用户修改了自动值**
-       `process.hsPick` 没有任何自动写入口（默认 `[]` = 按主热结 H1 的自动模式），
+       `process.hsPick` 没有任何自动写入口（默认 `[]` = 按最大设计 Mc 的自动模式），
        不存在"被覆盖掉的自动值"；而 `set()` 也只在原来源是 STL/DERIVED 时才固化 `orig`，
        所以标成 `USER_OVERRIDE` 既与事实不符，又会在图例里承诺一个
        `restoreAutoValue()` 兑现不了的 ↺（它要求 `p.orig` 存在）。
        此处**没有丢失任何真实区别** —— 对这个参数而言那个区别本来就不存在。 */
     if (path === 'process.hsPick') { proj.set(path, v, SRC.USER_INPUT, CONF.USER_CONFIRMED); return; }
+    /* 任务344：逐热节 Vc 落盘（正数保持 mm³；空白/0/显式清空 → vcMm3:null 标记，避免回退旧单值或错配）。 */
+    if (path === 'process.riserVcByHs') {
+      const arr = [];
+      for (const e of (Array.isArray(v) ? v : [])) {
+        if (!e || e.hsId == null) continue;
+        const chk = parseRiserVolumeInput(e.vcMm3);
+        if (chk.ok && chk.provided) arr.push({ hsId: e.hsId, vcMm3: chk.value });
+        else if (chk.ok && !chk.provided) arr.push({ hsId: e.hsId, vcMm3: null });
+      }
+      arr.sort((a, b) => Number(a.hsId) - Number(b.hsId));
+      proj.set(path, arr, arr.length ? SRC.USER_INPUT : SRC.DEFAULT, arr.length ? CONF.USER_CONFIRMED : CONF.LOW);
+      return;
+    }
+    /* 任务344：局部壁厚——留空=自动（0 DEFAULT 哨兵，清除 orig）；正数=用户指定；显式0/非法已拦截。 */
+    if (path === 'process.campbellLocalWall') {
+      if (v === '' || v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) {
+        proj.set(path, 0, SRC.DEFAULT, CONF.LOW);
+        const pp = proj.get(path);
+        if (pp) pp.orig = undefined;
+      } else {
+        proj.set(path, Number(v), SRC.USER_INPUT, CONF.USER_CONFIRMED);
+      }
+      return;
+    }
+    /* 299：NO_HOTSPOT 没有自动 Mc；此时用户在 Mc 输入框填的是**直接输入**，不是
+       “修改自动值”。按 USER_INPUT 保存 ⇒ 替换 STL 时按既有规则保留（用户可再确认），
+       也避免界面把它标成“用户修改自动值”。 */
+    if (path === 'process.mcHotspot' && proj.getV('hotspots.status') === 'NO_HOTSPOT') {
+      proj.set(path, v, SRC.USER_INPUT, CONF.USER_CONFIRMED);
+      return;
+    }
     // 其余：proj.set 自带来源判定（自动值 → USER_OVERRIDE 并固化 orig，供「↺ 恢复」）
     proj.set(path, v);
   };
@@ -1629,9 +2089,22 @@ function saveParamDraft(container, opts = {}) {
 function markChangedStale(paths) {
   if (!state.results) return;
   let any = false;
+  /* 任务344：方式A的 Campbell gating 依赖本次冒口设计结果重量；任何影响冒口结果的参数
+     变化都必须同时把 Campbell gating 标记过期（经典 gating 不读取这套冒口重量依赖，保持隔离）。 */
+  const RISER_AFFECTING_PATHS = new Set([
+    'process.mcHotspot', 'process.wallHot', 'process.hsPick', 'process.riserShape',
+    'process.hdRatio', 'process.riserVolumeMm3', 'process.riserVcByHs',
+    'material.family', 'material.solidDensity', 'geometry.netWeightKg',
+    'geometry.blankWeightKg', 'geometry.volumeCm3',
+  ]);
+  const campGating = state.results.gating && state.results.gating.gatingMode === 'campbell';
   for (const p of paths) {
     for (const id of PARAM_OWNERS.get(p) || []) {
       if (state.results[id]) { state.stale.add(id); any = true; }
+    }
+    if (RISER_AFFECTING_PATHS.has(p)) {
+      if (state.results.riser) { state.stale.add('riser'); any = true; }
+      if (campGating && state.results.gating) { state.stale.add('gating'); any = true; }
     }
   }
   if (!any) markAllStale();
@@ -1728,13 +2201,25 @@ function flowSteps() {
   const geomInvalid = proj.getV('geometry.geomStatus') === 'INVALID';
   const mcP = proj.get('process.mcHotspot');
   const userMc = !!mcP && (mcP.src === SRC.USER_OVERRIDE || mcP.src === SRC.USER_INPUT) && mcP.v > 0;
-  const picks = (proj.getV('process.hsPick') || []).filter(p => p && p.mc > 0);
+  const wallP = proj.get('process.wallHot');
+  const userWallMc = !!wallP && (wallP.src === SRC.USER_OVERRIDE || wallP.src === SRC.USER_INPUT) && wallP.v > 0;
+  const itemIds = new Set((hs?.hotspots || []).map(h => h.id));
+  // 301 B1：勾选只在 ok 时生效（与 calcManifest 同一门禁）；否则残留 picks 会让流程条误判“已有人工 Mc”。
+  const picks = (hsStatus === HS_STATUS.OK ? (proj.getV('process.hsPick') || []) : [])
+    .filter(p => p && p.mc > 0 && itemIds.has(p.id));
   const hasStl = !!state.mesh;
   const hasResults = !!state.results;
   const stale = state.stale.size > 0 && hasResults;
-  /* 自动冒口被门禁阻止（与 calcManifest 同一判据：这两态下没有用户 Mc 就 blocked） */
-  const autoRiserBlocked = hasStl && !userMc && !picks.length
-    && (hsStatus === HS_STATUS.LOW_CONFIDENCE || hsStatus === HS_STATUS.INSUFFICIENT_RESOLUTION);
+  const hasManualMc = userMc || userWallMc || picks.length > 0;
+  /* 自动冒口被门禁阻止（与 calcManifest 同一判据：这三态下没有用户 Mc 就 blocked；
+     NO_HOTSPOT 已不再有 wallHot 自动兜底）。301 B1 起未知/ERROR 状态同样阻断。 */
+  const badState = hsStatus !== 'none' && hsStatus !== HS_STATUS.OK
+    && hsStatus !== HS_STATUS.NO_HOTSPOT && hsStatus !== HS_STATUS.LOW_CONFIDENCE
+    && hsStatus !== HS_STATUS.INSUFFICIENT_RESOLUTION;
+  const autoRiserBlocked = hasStl && !hasManualMc
+    && (hsStatus === HS_STATUS.NO_HOTSPOT || badState
+      || hsStatus === HS_STATUS.LOW_CONFIDENCE || hsStatus === HS_STATUS.INSUFFICIENT_RESOLUTION);
+  const noHotspotNeedMc = hsStatus === HS_STATUS.NO_HOTSPOT && !hasManualMc;
 
   const S = (k, n, label, state, title, action) => ({ k, n, label, state, title, action });
 
@@ -1760,7 +2245,9 @@ function flowSteps() {
          所以"点得进去"不会放出任何非法状态。 */
       ? S('param', '③', tr('工艺参数'), 'lock', tr('还缺分析条件（见 ②）：可以先看和改工艺参数，但保存/分析要等条件补齐'), 'param')
       : autoRiserBlocked
-        ? S('param', '③', tr('工艺参数'), 'bad', tr('热结分析未给出可靠结果：自动冒口建议已被阻止，请在冒口设计里人工填写 Mc'), 'param')
+        ? S('param', '③', tr('工艺参数'), 'bad', noHotspotNeedMc
+          ? tr('未识别到可靠热节：自动 Mc 已停用，请在冒口设计里人工填写 Mc 并确认')
+          : tr('热结分析未给出可靠结果：自动冒口建议已被阻止，请在冒口设计里人工填写 Mc'), 'param')
         : geomInvalid
           ? S('param', '③', tr('工艺参数'), 'bad', tr('网格 INVALID ⇒ 硬阻断，参数再全也不会给出自动建议'), 'param')
           : (hsStatus === HS_STATUS.OK && !userMc && !picks.length)
@@ -1832,6 +2319,7 @@ const TASK_IS_EDIT = (step) => step === 'cond' || step === 'param';
 
 function openTaskPanel(container, step) {
   if (!TASK_TITLE[step]) return;      // 未注册的步骤
+  ensurePanelVisible(container);
   state.taskStep = step;
   syncTaskPanel(container);
   if (TASK_IS_EDIT(step)) renderParamPanel(container, null);
@@ -2009,7 +2497,8 @@ function renderOverview(container) {
     : sl.level === 'resolution' ? tr('🟠 采样分辨率不足')
     : tr('🔴 无法可靠分析');
   const n = hs.hotspots?.length || 0;
-  const maxMc = n ? Math.max(...hs.hotspots.map(h => h.mc || 0)) : null;
+  // 301 A1：与 process.mcHotspot / calcManifest 同一取整口径（最大 design，0.1 mm）。
+  const maxMc = n ? autoMainMc(hs.hotspots) : null;
   // PHASE 26：主体壁厚 = 可信链 bodyRef（V3 采样完成后含 tP50；之前 bodyWallOf）。
   //   不用 wallMain——其峰值检测失败时 fallback 到 wallMax，把最大壁厚误当主体壁厚
   //   （ALR2510：17.2 vs 真实 2-3mm，PHASE 25 审计实证）。
@@ -2027,7 +2516,15 @@ function renderOverview(container) {
   const sizeTxt = a ? a.size.map(v => fmt(v * scale, 0)).join(' × ') + ' mm' : '—';
   const volTxt = a ? fmt(a.volume * scale ** 3 / 1000, 1) + ' cm³' : '—';
   const areaTxt = a ? fmt(a.area * scale ** 2 / 100, 0) + ' cm²' : '—';
-  const mcShow = n ? maxMc : (proj.getV('process.wallHot') || null);
+  // 299：NO_HOTSPOT 不展示 wallHot 自动兜底；没有人工 Mc 时明确显示"需人工填写"。
+  //   旧版 wallHot 的历史人工值仍认可（与 calcManifest 的兼容分支同口径）。
+  const mcSHot = proj.getV('process.mcHotspot') || 0;
+  const mcSWall = proj.getV('process.wallHot') || 0;
+  const mcShow = n ? maxMc
+    : (hs.status === HS_STATUS.NO_HOTSPOT
+      ? (isUserSetPath('process.mcHotspot') ? mcSHot
+        : (isUserSetPath('process.wallHot') ? mcSWall : null))
+      : (proj.getV('process.wallHot') || null));
   // PHASE 78（78.txt 九）：信息分组 + 卡片化（原来 12 项平铺两列过于拥挤）——
   //   几何 / 重量与壁厚 / 分析结果 三组，每组一行卡片（宽屏 4 列，窄屏自动折行）
   const ovCard = (label, val) => `<div class="dc-ov-card"><span>${label}</span><b>${val}</b></div>`;
@@ -2054,7 +2551,7 @@ function renderOverview(container) {
       <div class="dc-ov-gtitle">🔥 ${tr('分析结果')}</div>
       <div class="dc-ov-grid">
         ${ovCard(tr('热结数量'), n ? tr('{n} 个', [n]) : (hs.status === HS_STATUS.NO_HOTSPOT ? tr('未检出') : '—'))}
-        ${ovCard(tr('最大热结 Mc'), mcShow ? fmt(mcShow, 1) + ' mm' : '—')}
+        ${ovCard(tr('最大热结 Mc'), mcShow ? fmt(mcShow, 1) + ' mm' : (hs.status === HS_STATUS.NO_HOTSPOT ? tr('需人工填写') : '—'))}
         ${ovCard(tr('模型状态'), `<span class="chip ${chipCls}">${chipTxt}</span>`)}
         ${ovCard(tr('网格校验'), (state.validation?.issues || []).some(i => i.level === 'error')
           ? `<span class="chip dc-chip-bad">${tr('有错误级问题')}</span>`
@@ -2084,14 +2581,18 @@ function restoreResults(container) {
 
 /* ================= STL 删除（18.txt 三：删除 → 清全部 STL 绑定数据 → 手动模式） ================= */
 function deleteStl(container) {
+  if (state.busy) { showToast(tr('⏳ 正在处理，请稍候再删除')); return; }
   if (!state.mesh && !proj.get('meta.stlSession')?.v?.fingerprint) return;
   // 1-10. 清项目 STL 绑定数据（geometry/hotspots/STL 派生/旧结果/会话绑定；USER_INPUT 保留）
+  const hadRiserVc = (proj.getV('process.riserVolumeMm3') || 0) > 0;
   proj.clearStlBoundData();
   try { sessionStorage.removeItem(STL_FP_KEY); } catch (e) {}
   // 视图状态与 3D 全部释放
   state.mesh = null; state.geometry = null; state.analysis = null;
   state.hotspots = null; state.diag = null; state.results = null; state.bodyRef = null;
   state.fileName = null; state.hsFake = false; state.hsFakeReason = null;
+  state.stepQuality = null; state.stepSourceName = null; state.stepDialogOpen = false;
+  state.stepAbort = null; state.stepToken++;
   if (state.view3d) { state.view3d.dispose(); state.view3d = null; }
   state._view3dBox = null;
   // 11. 145 §三：手动输入模式已移除 ⇒ 退回"尚未导入"的空态（左栏回到三步引导）
@@ -2106,7 +2607,8 @@ function deleteStl(container) {
   restoreResults(container);
   renderOverview(container); renderHotspotList(container);
   syncFlowChrome(container); renderStatusBar(container);
-  showToast(tr('🗑️ STL 已删除，请重新导入模型'));
+  showToast(tr('🗑️ STL 已删除，请重新导入模型')
+    + (hadRiserVc ? '　' + tr('⚠️ 已清空依据旧模型的补缩区铸件毛坯体积 Vc（mm³）输入，请按新模型重新确认并填写。') : ''));
 }
 
 /**
@@ -2220,8 +2722,251 @@ function restore(container) {
   syncFlowChrome(container);
 }
 
+/* ================= 310：STEP/STP 导入前置流程 =================
+   设计约束：
+     · STL 文件直接走原 importFile，不创建 Worker、不加载 WASM；
+     · STEP/STP 先选择正常/精细，再在模块 Worker 中转换；
+     · 转换成功后才调用 importFile；转换失败/取消不触发 clearStlBoundData；
+     · 转换进度只使用 Worker 真实阶段事件，不伪造百分比。 */
+function formatFileBytes(n) {
+  if (!(n >= 0)) return '—';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+function stepStageText(stage) {
+  return {
+    read: '读取 STEP / STP 文件…',
+    engine: '加载 STEP 转换引擎…',
+    import: '解析 STEP 实体…',
+    validate: '检查有效实体…',
+    tessellate: '生成三角网格…',
+    export: '生成 STL…',
+    done: '转换完成，准备进入热结分析…',
+  }[stage] || '正在转换…';
+}
+function stepErrorMessage(err) {
+  const code = err?.code || '';
+  if (code === 'UNSUPPORTED_BROWSER') return tr('当前浏览器不支持 STEP 转换（需要新版 Chrome / Edge / Safari / Firefox）');
+  if (code === 'EMPTY_GEOMETRY' || code === 'NO_SOLID') return tr('STEP 中没有有效实体，请检查模型');
+  if (code === 'EMPTY_STL' || code === 'NO_TRIANGLES') return tr('转换没有生成有效 STL，请检查模型');
+  if (code === 'EMPTY_FILE' || code === 'INVALID_FILE') return tr('STEP 文件为空或无法读取');
+  if (code === 'IMPORT_EXPORT_FAILED') return tr('STEP 文件损坏或无法解析');
+  if (code === 'WORKER_ERROR') return tr('STEP 转换引擎启动失败，请重试或更换浏览器');
+  if (/WebAssembly|wasm|SIMD|tail.?call|compile/i.test(err?.message || '')) {
+    return tr('当前浏览器不支持 STEP 转换（需要新版 Chrome / Edge / Safari / Firefox）');
+  }
+  return err?.message || tr('未知转换错误');
+}
+function showStepProgress(container, stage) {
+  const text = container.querySelector('#dc_progressText');
+  if (text) text.textContent = tr(stepStageText(stage));
+}
+function beginStepProgress(container) {
+  progressStart(container, 'import');
+  progressIndeterminate(container, 'import');
+  const bar = container.querySelector('#dc_progress');
+  if (!bar) return;
+  let btn = bar.querySelector('#dc_stepCancel');
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'dc_stepCancel';
+    btn.className = 'dc-mini-btn dc-step-cancel';
+    btn.textContent = tr('取消转换');
+    bar.appendChild(btn);
+  }
+  btn.hidden = false;
+  btn.onclick = () => state.stepAbort?.abort();
+  showStepProgress(container, 'read');
+}
+function endStepProgress(container) {
+  const bar = container.querySelector('#dc_progress');
+  bar?.querySelector('#dc_stepCancel')?.remove();
+  progressEnd(container);
+}
+
+/** 精度选择：只返回 normal / fine / null，不写项目、不启动转换。 */
+function askStepQuality(container, file) {
+  if (state.stepDialogOpen) return Promise.resolve(null);
+  state.stepDialogOpen = true;
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay active dc-step-quality';
+    overlay.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="dc_stepQualityTitle">
+      <div class="modal-head">
+        <div class="modal-title" id="dc_stepQualityTitle">${esc(tr('STEP / STP 模型转换'))}</div>
+        <button type="button" class="modal-close" data-step-cancel aria-label="${esc(tr('取消'))}">✕</button>
+      </div>
+      <div class="dc-dlg-note">${esc(tr('文件：{name}（{size}）', [file.name, formatFileBytes(file.size)]))}</div>
+      <div class="dc-step-quality-opts">
+        <button type="button" class="dc-step-quality-btn" data-step-quality="normal">
+          <b>${esc(tr('正常'))}</b>
+          <span>${esc(tr('线性 0.3 mm · 角度 0.5 rad · 速度快，适合大多数铸件'))}</span>
+        </button>
+        <button type="button" class="dc-step-quality-btn" data-step-quality="fine">
+          <b>${esc(tr('精细'))}</b>
+          <span>${esc(tr('线性 0.1 mm · 角度 0.3 rad · 曲面更细，转换更慢'))}</span>
+        </button>
+      </div>
+      <div class="dc-dlg-note dc-step-warning">${esc(tr('精度档会改变热结分析的输入；精细档不等于结果自动更准确，请结合工艺经验复核。'))}</div>
+      ${file.size > 50 * 1024 * 1024 ? `<div class="dc-dlg-note dc-dlg-note-bad">${esc(tr('大文件转换可能占用较多内存，请耐心等待或取消。'))}</div>` : ''}
+      <div class="modal-actions"><button type="button" class="btn btn-ghost" data-step-cancel>${esc(tr('取消'))}</button></div>
+    </div>`;
+    const previousFocus = document.activeElement;
+    const onRoute = () => close(null);
+    const close = (value) => {
+      if (!overlay.isConnected) return;
+      overlay.remove();
+      state.stepDialogOpen = false;
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('hashchange', onRoute);
+      try { previousFocus?.focus?.(); } catch (e) {}
+      resolve(value);
+    };
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      close(null);
+    };
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('hashchange', onRoute);
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) close(null);
+      const cancel = e.target.closest?.('[data-step-cancel]');
+      if (cancel) { e.preventDefault(); close(null); return; }
+      const q = e.target.closest?.('[data-step-quality]');
+      if (q) { e.preventDefault(); close(q.dataset.stepQuality); }
+    });
+    document.body.appendChild(overlay);
+    overlay.querySelector('[data-step-quality="normal"]')?.focus?.();
+  });
+}
+
+/* ================= 360：STEP/STP 首次成功导入后的 OCCT 轻量许可提示 =================
+   仅首次成功导入后显示一次（localStorage 记录，页面会话内也做兜底去重）；轻量浮动条，
+   自动消失、可手动关闭，不弹窗、不要求确认、不拦截操作。完整许可/源码/构建/替换信息
+   在「关于 → Open CASCADE Technology（OCCT）许可与源码」与 third-party-notices.html。 */
+const OCCT_NOTICE_KEY = 'ct.occtNotice.v1';
+function maybeShowOcctNotice() {
+  try {
+    if (localStorage.getItem(OCCT_NOTICE_KEY)) return;
+    localStorage.setItem(OCCT_NOTICE_KEY, '1');
+  } catch (e) {
+    if (maybeShowOcctNotice._shown) return;   // 隐私模式等 localStorage 不可用：本次页面会话只提示一次
+  }
+  maybeShowOcctNotice._shown = true;
+  document.getElementById('ctOcctNotice')?.remove();
+  const el = document.createElement('div');
+  el.className = 'occt-notice';
+  el.id = 'ctOcctNotice';
+  el.setAttribute('role', 'status');
+  el.innerHTML = `<span class="occt-notice-text">${esc(tr('STEP/STP 转换使用 Open CASCADE Technology（OCCT，LGPL-2.1 + OCCT Exception）。'))}</span>`
+    + `<button type="button" class="occt-notice-link" data-occt-open-about>${esc(tr('查看许可与源码'))}</button>`
+    + `<button type="button" class="occt-notice-close" data-occt-notice-close aria-label="${esc(tr('关闭'))}">✕</button>`;
+  const remove = () => { clearTimeout(el._hideTimer); el.remove(); };
+  el._hideTimer = setTimeout(remove, 12000);
+  el.querySelector('[data-occt-notice-close]')?.addEventListener('click', remove);
+  el.querySelector('[data-occt-open-about]')?.addEventListener('click', () => {
+    remove();
+    const modal = document.getElementById('aboutModal');
+    if (!modal) return;
+    modal.hidden = false;
+    const details = document.getElementById('aboutOcct');
+    if (details) {
+      details.open = true;
+      try { details.scrollIntoView({ block: 'start' }); } catch (e) { /* 关于窗口内容超出时滚动到 OCCT 区 */ }
+    }
+  });
+  document.body.appendChild(el);
+}
+
+/** 统一入口：STL 走原流程；STEP/STP 走精度选择后再走原 importFile。 */
+async function handleModelFile(container, file) {
+  if (state.busy || state.stepDialogOpen) {
+    showToast(tr('⏳ 正在处理，请稍候再导入'));
+    return;
+  }
+  const kind = modelFileKind(file.name);
+  if (kind === 'stl') {
+    state.stepQuality = null;
+    state.stepSourceName = null;
+    importFile(container, file);
+    return;
+  }
+  if (kind !== 'step') {
+    showToast(tr('⚠️ 仅支持 .stl / .step / .stp 文件'));
+    return;
+  }
+  const quality = await askStepQuality(container, file);
+  if (!quality) {
+    try { const f = container.querySelector('#dc_file'); if (f) f.value = ''; } catch (e) {}
+    return;
+  }
+  await importStepFile(container, file, quality);
+}
+
+async function importStepFile(container, file, quality) {
+  if (state.busy || !container.isConnected) return;
+  if (!canUseStepConversion()) {
+    showToast(tr('❌ {e}', [tr('当前浏览器不支持 STEP 转换（需要新版 Chrome / Edge / Safari / Firefox）')]));
+    return;
+  }
+  const token = ++state.stepToken;
+  const controller = new AbortController();
+  const onRoute = () => { state.stepToken++; controller.abort(); };
+  window.addEventListener('hashchange', onRoute);
+  state.stepAbort = controller;
+  state.stepDialogOpen = false;
+  state.stepQuality = quality;
+  state.stepSourceName = file.name;
+  state.busy = true;
+  syncFlowChrome(container);
+  beginStepProgress(container);
+  let handedOff = false;
+  try {
+    const result = await convertStepToStl(file, quality, {
+      signal: controller.signal,
+      onStage: (stage) => {
+        if (token !== state.stepToken || state.stepAbort !== controller) return;
+        showStepProgress(container, stage);
+      },
+    });
+    if (token !== state.stepToken || !container.isConnected) return;
+    endStepProgress(container);
+    state.busy = false;
+    state.stepAbort = null;
+    handedOff = true;
+    const imported = await importFile(container, result.file, {
+      sourceFormat: 'STEP',
+      stepQuality: quality,
+      sourceName: file.name,
+    });
+    if (imported) maybeShowOcctNotice();
+  } catch (err) {
+    if (token !== state.stepToken || !container.isConnected) return;
+    console.error('STEP 转换失败:', err);
+    endStepProgress(container);
+    state.busy = false;
+    state.stepAbort = null;
+    syncFlowChrome(container);
+    if (err?.name === 'AbortError') showToast(tr('已取消 STEP 转换，当前模型未改变'));
+    else showToast(tr('❌ STEP 转换失败：{e}', [stepErrorMessage(err)]));
+  } finally {
+    window.removeEventListener('hashchange', onRoute);
+    if (state.stepAbort === controller) state.stepAbort = null;
+    if (!handedOff) {
+      state.busy = false;
+      endStepProgress(container);
+      syncFlowChrome(container);
+      try { const f = container.querySelector('#dc_file'); if (f) f.value = ''; } catch (e) {}
+    }
+  }
+}
+
 /* ================= ① 导入 STL ================= */
-async function importFile(container, file) {
+async function importFile(container, file, opts = {}) {
   if (state.busy) return;
   state.busy = true;
   let stage = 'parse';   // parse → model → view → analysis（失败报告按真实阶段给标题）
@@ -2242,11 +2987,20 @@ async function importFile(container, file) {
     const manualRhKept = !!rhBeforeImport
       && (rhBeforeImport.src === SRC.USER_OVERRIDE || rhBeforeImport.src === SRC.USER_INPUT)
       && rhBeforeImport.v > 0;
+    /* 301 B2：新 STL 解析成功后才清旧模型人工 Mc。USER_INPUT 在通用 STL 清理里
+       会被保留（与 STL 无关语义），但 Mc 是模型相关的工艺判断，不能跨模型沿用。
+       只清 mcHotspot / 旧版 wallHot 的人工来源，不影响其他参数。 */
+    const manualMcCleared = proj.clearManualMcForNewModel();
+    const riserVcBeforeImport = (proj.getV('process.riserVolumeMm3') || 0) > 0;
     proj.clearStlBoundData();
     sessionStorage.removeItem(STL_FP_KEY);
     syncFromContext();   // 146：生产场景只补未设定项（材料/造型线/铸造方法），用户显式设过的不覆盖
     state.mesh = mesh;
-    state.fileName = file.name;
+    const displayName = opts.sourceName || file.name;
+    const sourceSuffix = opts.sourceFormat === 'STEP'
+      ? tr(opts.stepQuality === 'fine' ? ' · STEP 精细转换' : ' · STEP 正常转换')
+      : '';
+    state.fileName = displayName;
     const validation = validateMesh(state.mesh);
     state.validation = validation;
     state.geometry = buildMesh(state.mesh).geometry;
@@ -2267,7 +3021,7 @@ async function importFile(container, file) {
     container.querySelector('#dc_importZone').hidden = true;
     container.querySelector('#dc_view3d').hidden = false;
     container.querySelector('#dc_fileName').hidden = false;
-    container.querySelector('#dc_fileName').textContent = `📄 ${file.name}`;
+    container.querySelector('#dc_fileName').textContent = `📄 ${displayName}${sourceSuffix}`;
     /* 170.txt §四.4：构造 + load 成功后**才**登记 state.view3d。
        失败时 buildView3D 已回收本次实例，state 不会留下半初始化对象。 */
     const inst = buildView3D(box, state.mesh);
@@ -2340,7 +3094,8 @@ async function importFile(container, file) {
     // STL 会话绑定（18.txt 四：会话指纹标记"当前 STL"；刷新后 mesh 丢失由
     // stlSessionCheck 检测 → 清理防幽灵）
     proj.set('meta.stlSession', {
-      fingerprint: stlFingerprint(file), fileName: file.name, importedAt: Date.now(),
+      fingerprint: stlFingerprint(file), fileName: displayName, importedAt: Date.now(),
+      sourceFormat: opts.sourceFormat || 'STL', stepQuality: opts.stepQuality || null,
     }, SRC.STL_GEOMETRY_ANALYSIS, CONF.HIGH);
     try { sessionStorage.setItem(STL_FP_KEY, stlFingerprint(file)); } catch (e) { /* 隐私模式等 */ }
     // STL 诊断（命令 10.txt 第一节）：bbox/几何质量/距离场统计/厚度代表点
@@ -2377,9 +3132,12 @@ async function importFile(container, file) {
       : (state.hsFake
         ? tr('🔧 DEBUG：真实算法{a}，已注入 Fake 热结验证显示链路', [hsReasonText(state.hsFakeReason)])
         : tr('✅ 几何分析完成（热结：{a}）', [hsReasonText(state.hotspots.reason)]));
-    showToast(manualRhKept
-      ? hsMsg + '　' + tr('⚠️ 手动指定的 RH 已保留；更换模型后请到「浇注系统设计」复核该值是否仍适用。')
-      : hsMsg);
+    const importNotices = [];
+    if (manualRhKept) importNotices.push(tr('⚠️ 手动指定的 RH 已保留；更换模型后请到「浇注系统设计」复核该值是否仍适用。'));
+    if (manualMcCleared.length) importNotices.push(tr('⚠️ 旧模型的人工 Mc 已清除，请按新模型重新确认 Mc。'));
+    if (riserVcBeforeImport) importNotices.push(tr('⚠️ 已清空依据旧模型的补缩区铸件毛坯体积 Vc（mm³）输入，请按新模型重新确认并填写。'));
+    showToast(hsMsg + (importNotices.length ? '　' + importNotices.join('　') : ''));
+    return true;
   } catch (e) {
     const isView = stage === 'view';
     const title = isView
@@ -2467,20 +3225,49 @@ function writeHotspotsToProject() {
   const hs = state.hotspots;
   if (hs.status === HS_STATUS.OK) {
     proj.set('hotspots.status', 'ok', SRC.STL_GEOMETRY_ANALYSIS, CONF.HIGH);
-    proj.set('hotspots.items', hs.hotspots.map(h => ({
+    const items = hs.hotspots.map(h => ({
       id: h.id, x: h.x, y: h.y, z: h.z,
       mc: Math.round(h.mc * 10) / 10,
       regionVolumeCm3: Math.round(h.regionVolumeCm3 * 100) / 100,
       peaks: h.peaks,
-    })), SRC.STL_GEOMETRY_ANALYSIS, CONF.MEDIUM);
-    // PHASE 28.3-A：热结 Mc 自动值 → mcHotspot（用户未手动修改过才覆盖）
-    if (proj.get('process.mcHotspot').src !== SRC.USER_OVERRIDE) {
-      proj.set('process.mcHotspot', Math.round(hs.hotspots[0].mc * 10) / 10, SRC.STL_GEOMETRY_ANALYSIS, CONF.HIGH);
+    }));
+    proj.set('hotspots.items', items, SRC.STL_GEOMETRY_ANALYSIS, CONF.MEDIUM);
+    /* 任务344：热节重算/id 变化后，逐热节 Vc 只保留仍存在的 hsId；不重排、不按位置错配。 */
+    const validHsIds = new Set(items.map(x => String(x.id)));
+    const vcPrev = proj.getV('process.riserVcByHs') || [];
+    if (Array.isArray(vcPrev) && vcPrev.some(e => !e || e.hsId == null || !validHsIds.has(String(e.hsId)))) {
+      proj.set('process.riserVcByHs', vcPrev.filter(e => e && e.hsId != null && validHsIds.has(String(e.hsId))), SRC.USER_INPUT, CONF.USER_CONFIRMED);
+    }
+    // PHASE 28.3-A：热结 Mc 自动值 → mcHotspot（用户显式输入/修改过才不覆盖）
+    //   299：NO_HOTSPOT 的人工 Mc 以 USER_INPUT 保存；模型重新出现热点时不得静默删掉它。
+    //   301 A1：默认主设计 Mc 统一取**最大设计 Mc**，与界面“最大热结 Mc”/本次采用值一致；
+    //   不再取“按 peak 排序后的第一项”（design 与 peak 顺序可能不同）。选择规则只此一处。
+    const mcNow = proj.get('process.mcHotspot');
+    if (!mcNow || (mcNow.src !== SRC.USER_OVERRIDE && mcNow.src !== SRC.USER_INPUT)) {
+      proj.set('process.mcHotspot', autoMainMc(items), SRC.STL_GEOMETRY_ANALYSIS, CONF.HIGH);
     }
   } else {
     proj.set('hotspots.status', hs.status, SRC.STL_GEOMETRY_ANALYSIS, CONF.MEDIUM);   // V2.1：NO_HOTSPOT / LOW_CONFIDENCE / INSUFFICIENT_RESOLUTION
     proj.set('hotspots.reason', hs.reason, SRC.STL_GEOMETRY_ANALYSIS, CONF.MEDIUM);
     proj.set('hotspots.items', hs.hotspots.map(h => ({ id: h.id, x: h.x, y: h.y, z: h.z, mc: h.mc, confidence: h.confidence })), SRC.STL_GEOMETRY_ANALYSIS, CONF.MEDIUM);
+    /* 299：状态离开 ok 后，上一轮自动写入的 mcHotspot 不得残留到新状态。
+       用户显式输入（USER_OVERRIDE / USER_INPUT）保留；自动值归零。
+       NO_HOTSPOT 的自动冒口兜底已停用；LOW_CONFIDENCE / INSUFFICIENT_RESOLUTION
+       同样不应显示旧模型的自动 Mc。 */
+    const mcPrev = proj.get('process.mcHotspot');
+    if (mcPrev && mcPrev.src !== SRC.USER_OVERRIDE && mcPrev.src !== SRC.USER_INPUT && mcPrev.v !== 0) {
+      proj.set('process.mcHotspot', 0, SRC.DEFAULT, CONF.LOW);
+    }
+    /* 301 B1：只要状态离开 ok，旧的热结勾选就失效——不仅“无 items”时清。
+       NO_HOTSPOT/LOW_CONFIDENCE 等状态残留下来的 hsPick 不得在 UI/计算中继续生效。
+       同时清掉每个勾选的浮点旧值，避免下一次分析误用旧模型的选择。 */
+    if ((proj.getV('process.hsPick') || []).length) {
+      proj.set('process.hsPick', [], SRC.DEFAULT, CONF.LOW);
+    }
+    /* 任务344：状态离开 ok 时逐热节 Vc 同样失效（无有效热节 id 可绑定）。 */
+    if ((proj.getV('process.riserVcByHs') || []).length) {
+      proj.set('process.riserVcByHs', [], SRC.DEFAULT, CONF.LOW);
+    }
   }
   // PHASE 26（34.txt 一）：V3 采样完成后回写完整可信主体壁厚 bodyRef（bodyWallOf + tP50 取大）。
   //   writeGeometryToProject 写入时 V3 尚未运行（无 tP50）——均匀实心件（cube50）bodyWallOf 会
@@ -2671,7 +3458,9 @@ function renderHotspotList(container) {
      并与逐热结 Mc 共用同一个草稿 `process.hsPick`：保存后才写入项目。
      这样三维选择（会话内查看）与参数选择（要落盘的工程输入）不再共用一套写语义。
      设计参数的当前状态仍在这里以只读徽标显示，用户不必打开面板也能看到谁参与了。 */
-  const picks = proj.getV('process.hsPick') || [];
+  // 301 B1：只有 status=ok 的勾选才是有效设计输入；非 ok 残余只做数据清理，不在 UI 显示为“参与冒口”。
+  const picks = (hs.status === HS_STATUS.OK ? (proj.getV('process.hsPick') || []) : [])
+    .filter(p => p && p.id != null && hs.hotspots.some(h => h.id === p.id));
   list.innerHTML = hs.hotspots.map((h, i) => {
     const pick = picks.find(p => p.id === h.id);
     return `<div class="dc-hs-row">
@@ -2692,7 +3481,7 @@ function renderHotspotList(container) {
     hint.innerHTML = (hs.hotspots.some(h => h.confidence)
       ? tr('模数 = 热结区域的体积/表面积（越大越慢冷）；区域 = 热结体积；置信度 = 算法内部评分（模数、显著度、区域占比、多尺度稳定性加权），<b>不是"正确概率"</b>。')
       : tr('模数 = 热结区域的体积/表面积（越大越慢冷）；区域 = 热结体积。'))
-      + (picks.length ? `<br>${tr('已选 {n} 个热结参与冒口设计。', [picks.length])}` : `<br>${tr('未勾选：按主热结 H1 自动设计冒口。')}`)
+      + (picks.length ? `<br>${tr('已选 {n} 个热结参与冒口设计。', [picks.length])}` : `<br>${tr('未勾选：按最大设计 Mc 的热结自动设计冒口。')}`)
       + `<br>${tr('点热结行只用于查看/定位（不会改变冒口设计）。要选择哪些热结参与冒口设计，请到 ③ 工艺设计 → 冒口设计勾选 —— 那里是草稿，保存后生效。')}`;
   }
   list.querySelectorAll('[data-hs]').forEach(btn => {
@@ -2929,8 +3718,17 @@ function runAnalysis(container, opts = {}) {
            转换函数与两个独立计算器共用；核心冻结文件不修改。 */
         if (r && !r.blocked && id === 'riser' && proj.getV('process.riserShape') === 'insulated') {
           r = applyInsulatedRiserResult(r, { hdRatio: proj.getV('process.hdRatio') });
+          /* V2.3.0（332.txt R阶段）：发热/保温按换算后的几何体积 Vr 与项目经验 η=67% 附加体积校核；
+             不新增物理模型，不改变发热/保温尺寸换算结果。 */
+          r = withRiserVolumeCheck(r, {
+            mat: proj.getV('material.family'),
+            vcMm3: proj.getV('process.riserVolumeMm3'),
+            vcByHs: proj.getV('process.riserVcByHs') || [],
+            castingVolumeMm3: castingBlankVolumeMm3(),
+          });
         }
-        if (r && !r.blocked && id === 'gating') {
+        const isCampGating = !!(r && id === 'gating' && r.gatingMode === 'campbell');
+        if (r && !r.blocked && id === 'gating' && !isCampGating) {
           const section = effectiveRunnerSection(r, proj.getV('process.runnerSection'));
           const count = section === 'rect'
             ? (proj.getV('production.runnerN') > 0 ? proj.getV('production.runnerN') : r.rc)
@@ -2941,15 +3739,16 @@ function runAnalysis(container, opts = {}) {
         if (!r) failed.push(id);
         /* R6-S3.1（154.txt §五.7）：RH 组合可能把平均静压头算到 ≤0（实测中注 RH=400 时
            Hp=−172.5、A=0、直浇道退化为 ⌀5）。这是**物理上不可用的结果**，不能当成有效分析；
-           这里只做有效性门禁，不改变 runGating 的任何公式或数值。 */
-        if (id === 'gating' && r && !r.blocked) {
+           这里只做有效性门禁，不改变 runGating 的任何公式或数值。
+           V2.3.0（332.txt C5）：Campbell 结果不进入经典 gatingValidity / 横浇道校核 / runner.result 写回。 */
+        if (id === 'gating' && r && !r.blocked && !isCampGating) {
           const gv = gatingValidity(r);
           if (!gv.ok) { failed.push(id); failureKeys.set(id, gv.textKey); }
         }
         // 结果写回项目（共享：runner.result / risers.items / yield.result）
         // PHASE 71.6 修复：riser 结果存在（门禁阻止时为真值对象）→ 写入结果；回写前判空
         if (r && !r.blocked) {
-          if (id === 'gating') proj.setResult('runner.result', r);
+          if (id === 'gating' && !isCampGating) proj.setResult('runner.result', r);
           if (id === 'riser') {
             // PHASE 71.7：多热结 → 全部冒口入库（risers.items）；单热结 = [r]
             proj.setResult('risers.items', (r.items && r.items.length) ? r.items : [r]);

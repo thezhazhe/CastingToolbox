@@ -66,5 +66,7 @@
     "chapter": "Rule 6 Shrinkage · 缩孔缩松"
   },
   "confidence": "high",
-  "reliability": "A"
+  "reliability": "A",
+  "sourceRefs": [{"sourceId": "SRC-BOOK-CCH", "chapter": "Rule 6 Shrinkage", "status": "SOURCE_REGISTERED", "note": "仅登记来源与章节；页码未回原图确认，未填写。"}, {"sourceId": "SRC-BOOK-AFS", "chapter": "CH25", "status": "SOURCE_REGISTERED", "note": "仅登记来源与章节；页码未回原图确认，未填写。"}],
+  "evidenceStatus": ["SOURCE_REGISTERED"]
 }

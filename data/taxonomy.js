@@ -56,13 +56,15 @@ export const TAXONOMY = [
     children: [
       { name: '熔炼配料案例', items: ['melting_charge', 'charge_HT200_cylinder', 'charge_HT_structural', 'charge_QT450', 'charge_QT500_brake', 'charge_QT550_cu', 'charge_mosi_FCD50', 'charge_mosi_pipe', 'charge_QT600_caliper'] },
       { name: '浇注系统', items: ['gating_ratio', 'pouring_time', 'vertical_gating_design', 'yield_ranges'] },
-      { name: '冒口与补缩', items: ['riser_efficiency', 'riser_neck', 'feeding_distance', 'chill_use'] },
+      { name: '冒口与补缩', items: ['riser_efficiency', 'riser_neck', 'feeding_distance', 'chill_use', 'casting_modulus_basics'] },
       { name: '凝固与收缩', items: ['solidification_mode', 'shrinkage_table', 'density_table'] },
+      { name: '模具与砂芯设计', items: ['parting_core_design_basics'] },
+      { name: '参考数据（口径与边界）', items: ['reference_shrinkage', 'reference_density', 'reference_feeding_distance'] },
       { name: '球化孕育处理', items: ['spheroidization', 'inoculation', 'modification'] },
       { name: '后处理与尺寸', items: ['heat_treatment', 'machining_grade', 'pattern_allowance', 'ct_tolerance', 'shakeout_cleaning', 'shot_blasting', 'riser_removal_welding'] },
       { name: '热处理规范', items: ['heat_treatment_cast_iron', 'heat_treatment_cast_steel', 'heat_treatment_aluminum'] },
       { name: '检验与验收', items: ['inspection_dimension', 'inspection_surface', 'inspection_ndt', 'inspection_mechanical', 'inspection_chemical', 'inspection_acceptance'] },
-      { name: '其它工艺', items: ['pour_temp', 'coating', 'venting'] },
+      { name: '其它工艺', items: ['pour_temp_ranges', 'coating', 'venting'] },
     ],
   },
   {
@@ -113,6 +115,17 @@ export const TAXONOMY = [
         { name: '缺陷对策', items: ['disa_defects_scabbing'] },
         { name: '相关 · 通用型砂控制', links: ['green_sand_control'] },
       ]},
+    ],
+  },
+  {
+    id: 'cases',
+    name: '工程案例',
+    icon: '🧾',
+    desc: '真实生产案例 · 失败经验 · 诊断过程 · 现场技巧 · 生产改善（仅作工程参考，不直接用于计算）',
+    children: [
+      { name: '生产改善', items: ['case_02_082'] },
+      { name: '失败经验', items: ['case_02_221'] },
+      { name: '诊断过程', items: ['case_04_014'] },
     ],
   },
 ];

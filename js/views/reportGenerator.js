@@ -12,7 +12,11 @@ import { VERSION_LABEL } from '../version.js';   // PHASE 73：版本号唯一�
 //   与结果卡共用 riserStatus 的判定与文案（单一来源）；报告是中文单语，故用 fillWarning 本地代入占位符。
 import { riserWarning, fillWarning } from './riserStatus.js';
 import { buildYieldLedger } from './yieldLedger.js';
-import { gatingFacts, riserItemFacts, collectRisks } from './resultFacts.js';
+import { gatingFacts, riserItemFacts, collectRisks, isCampbellGating } from './resultFacts.js';
+import { RATIO_CUSTOM_KEY, ratioTripleText, formatRatioNumber } from '../../calcs/gatingCustomRatio.js';
+import { RISER_SHAPES } from '../../calcs/riser.js';
+import { RISER_VOLUME_VC_MAX_MM3 } from '../../calcs/riserVolumeCheck.js';
+import { riserWeightFromResult } from '../../calcs/riserWeight.js';
 import { minWallOf, criticalWallOf, filletRadii, draftAngles, MIN_HOLE_BATCH } from '../../calcs/castability.js';
 import { batchOfQty, CAST_MAT_KEY, THICK_RATIO_WARN } from './processPage1.js';
 import { reportDocument, reportSection, reportHeaderFigure } from './reportTemplate.js';
@@ -65,7 +69,7 @@ function paramsTable(paths) {
   return `<table><tr><th>参数</th><th>数值</th><th>来源</th></tr>` +
     paths.map(([path, label, unit = '', transform]) => {
       const p = proj.get(path);
-      if (!p || p.v == null || p.v === '' || (Array.isArray(p.v) && !p.v.some(x => x > 0))) return '';
+      if (!p || p.v == null || (p.v === '' && path !== 'process.campbellRunnerShape') || (Array.isArray(p.v) && !p.v.some(x => x > 0))) return '';
       /* R6-S3.1：字符串参数（材料/浇注方向/造型线/形状…）不能走数值 fmt，否则报告显示“—”。 */
       const raw = Array.isArray(p.v)
         ? p.v.map(x => fmt(x, 1)).join('×')
@@ -168,11 +172,208 @@ function riskSection(results) {
       <b>${r.level}</b> ${esc(fillVars(r.textKey, r.params))}</div>`).join('')}`;
 }
 
+function volumeCheckStatusText(vc) {
+  if (!vc) return '—';
+  const st = vc.status || (vc.provided ? (!vc.applicable ? 'invalid' : (vc.pass ? 'pass' : 'fail')) : (vc.VrMm3 == null ? 'invalid' : 'not_provided'));
+  if (st === 'pass') return '通过（仅容量校核）';
+  if (st === 'fail') return '不通过（仅提示）';
+  if (st === 'invalid') return '冒口数据无效/输入无效，无法校核';
+  return '未填写 Vc，未校核';
+}
+
+/** V2.3.0（332.txt R阶段 / 任务344）：冒口补缩体积校核报告块。
+ *  单热节/旧单值：未填 Vc 时调用方不输出（无 volumeCheck 对象）；
+ *  多热节：每项均输出（含未填写/无效状态）；
+ *  opts.headingPrefix 用于逐热节标题前缀。 */
+function riserVolumeCheckReportHtml(vc, { headingPrefix = '' } = {}) {
+  if (!vc) return '';
+  const heading = `<h3>${esc(headingPrefix)}冒口补缩体积校核（用户输入 Vc · 仅提示）</h3>`;
+  const shapeKey = vc.designType === 'insulated' ? 'insulated' : (vc.shapeKey || 'cyl');
+  const shapeName = shapeKey === 'insulated' ? '发热/保温冒口' : ((RISER_SHAPES[shapeKey] || RISER_SHAPES.cyl).name || shapeKey);
+  const etaTxt = vc.etaPct != null ? fmt(vc.etaPct, 1) + '%' : '—';
+  const epsTxt = vc.epsPct != null ? fmt(vc.epsPct, 2) + '%' : '—';
+  const vcTxt = (vc.provided && vc.VcMm3 != null) ? fmt(vc.VcMm3, 0) + ' mm³' : '—';
+  const vrTxt = vc.VrMm3 != null ? fmt(vc.VrMm3, 0) + ' mm³' : '—';
+  const sourceNote = '<div class="meta">η、ε 为项目经验参数（η 按冒口类型取值、ε 沿用项目现有材料体积收缩率参数），不是普遍适用行业标准或原著统一规定；公式未计型壁移动/湿型胀大（V_e = 0）。</div>';
+  const passNote = '<div class="meta">通过仅表示在输入 Vc 下的体积容量校核满足，不代表铸件已致密、无缩松或已完成凝固验证；不通过仅作警告提示，不改变冒口直径、高度、推荐尺寸及模数法结论。体积校核独立于现有模数法；未填写 Vc 时不校核。</div>';
+  if (!vc.provided) {
+    const invalidRiser = (vc.status === 'invalid') || vc.VrMm3 == null;
+    if (invalidRiser) {
+      return `${heading}
+        <div class="warn">⚠️ 冒口数据无效，无法校核：缺少有效冒口几何体积 Vr（或该项冒口结果无效）。</div>
+        <table>
+          <tr><td>校核结论</td><td><b>冒口数据无效，无法校核</b></td></tr>
+          <tr><td>Vc（用户输入 · 补缩区铸件毛坯体积）</td><td><b>—</b></td></tr>
+          <tr><td>Vr（自动 · 现有冒口几何体积）</td><td><b>—</b></td></tr>
+          <tr><td>η（自动 · 冒口类型：${esc(shapeName)}）</td><td><b>${etaTxt}</b>（项目经验参数）</td></tr>
+          <tr><td>ε（自动 · 当前材料：${esc(vc.matKey || '—')}）</td><td><b>${epsTxt}</b>（项目现有体积收缩率参数）</td></tr>
+        </table>${sourceNote}`;
+    }
+    return `${heading}
+      <div class="meta">校核结论：未填写 Vc，未校核（不视为通过）。</div>
+      <table>
+        <tr><td>校核结论</td><td><b>未填写 Vc，未校核</b></td></tr>
+        <tr><td>Vc（用户输入 · 该冒口负责补缩区铸件毛坯体积）</td><td><b>—</b></td></tr>
+        <tr><td>Vr（自动 · 现有冒口几何体积）</td><td><b>${vrTxt}</b></td></tr>
+        <tr><td>η（自动 · 冒口类型：${esc(shapeName)}）</td><td><b>${etaTxt}</b>（项目经验参数）</td></tr>
+        <tr><td>ε（自动 · 当前材料：${esc(vc.matKey || '—')}）</td><td><b>${epsTxt}</b>（项目现有体积收缩率参数）</td></tr>
+      </table>
+      <div class="meta">请在补缩区体积 Vc 输入该热节对应冒口负责补缩区的铸件毛坯体积（mm³）；未填写时不做体积校核，也不判定通过。</div>${sourceNote}${passNote}`;
+  }
+  if (!vc.applicable) {
+    const reason = vc.reason === 'vc_invalid' ? 'Vc 输入非法：必须为大于 0 的有限数字（mm³）'
+      : vc.reason === 'vc_too_large' ? `Vc 超过上限 ${RISER_VOLUME_VC_MAX_MM3} mm³，请核对输入`
+        : vc.reason === 'eta_le_eps' ? 'η ≤ ε：当前效率不足以补偿收缩，不判定通过（请核对参数）'
+          : vc.reason === 'params_invalid' ? '缺少可用的 η/ε 参数，无法校核'
+            : vc.reason === 'vr_invalid' ? '缺少有效冒口几何体积 Vr，无法校核' : '当前输入不适用体积校核';
+    return `${heading}
+      <div class="warn">⚠️ 不适用/输入无效：${esc(reason)}</div>
+      <table>
+        <tr><td>Vc（用户输入 · 补缩区铸件毛坯体积）</td><td><b>${vcTxt}</b></td></tr>
+        <tr><td>Vr（自动 · 现有冒口几何体积）</td><td><b>${vrTxt}</b></td></tr>
+        <tr><td>η（自动 · 冒口类型：${esc(shapeName)}）</td><td><b>${etaTxt}</b>（项目经验参数）</td></tr>
+        <tr><td>ε（自动 · 当前材料：${esc(vc.matKey || '—')}）</td><td><b>${epsTxt}</b>（项目现有体积收缩率参数）</td></tr>
+      </table>${sourceNote}${passNote}`;
+  }
+  const passTxt = vc.pass ? '通过（仅容量校核）' : '不通过（仅提示）';
+  const warn = (vc.warnings || []).includes('exceeds_casting_volume')
+    ? `<div class="warn">⚠️ 输入 Vc 超过整件铸件毛坯体积参考值 ${fmt(vc.castingVolumeMm3, 0)} mm³，请核对是否误填或是否把多个冒口重复计算。</div>` : '';
+  const ins = shapeKey === 'insulated'
+    ? '<div class="meta">发热/保温冒口采用项目经验效率 η = 67%，实际产品与工艺可能存在差异；Vr 取现有发热/保温经验模型的几何体积，不新增物理模型。</div>' : '';
+  const src = vc.vcSource === 'legacy-single' ? '<div class="meta">当前沿用旧版单热节 Vc；多热节请逐热节分别填写。</div>' : '';
+  return `${heading}
+    <table>
+      <tr><td>校核结论</td><td><b>${passTxt}</b>${vc.pass ? ' ✅' : ' ⚠️'}</td></tr>
+      <tr><td>Vc（用户输入 · 该冒口负责补缩区铸件毛坯体积）</td><td><b>${vcTxt}</b></td></tr>
+      <tr><td>Vr（自动 · 现有冒口几何体积）</td><td><b>${vrTxt}</b></td></tr>
+      <tr><td>η（自动 · 冒口类型：${esc(shapeName)}）</td><td><b>${etaTxt}</b>（项目经验参数）</td></tr>
+      <tr><td>ε（自动 · 当前材料：${esc(vc.matKey || '—')}）</td><td><b>${epsTxt}</b>（项目现有体积收缩率参数）</td></tr>
+      <tr><td>有效补缩量 η·Vr</td><td><b>${fmt(vc.V_effMm3, 0)} mm³</b></td></tr>
+      <tr><td>需求 ε·(Vc+Vr)</td><td><b>${fmt(vc.V_needMm3, 0)} mm³</b></td></tr>
+      <tr><td>差值（有效 − 需求）</td><td><b>${fmt(vc.marginMm3, 0)} mm³</b></td></tr>
+      <tr><td>Vc,max = (η−ε)/ε·Vr</td><td><b>${fmt(vc.VcMaxMm3, 0)} mm³</b></td></tr>
+      <tr><td>校核比值 η·Vr ÷ ε·(Vc+Vr)</td><td><b>${vc.ratio != null ? fmt(vc.ratio, 3) : '—'}</b></td></tr>
+    </table>
+    <div class="meta">公式：η·Vr ≥ ε·(Vc+Vr)（等价 Vc ≤ (η−ε)/ε·Vr）。</div>
+    ${warn}${ins}${src}${sourceNote}${passNote}`;
+}
+
+/** V2.3.0（332.txt C阶段 / 任务344）：Campbell 浇注系统简化速算报告块（独立于经典 gating 字段/账本）。 */
+function campbellReportHtml(r) {
+  const inp = r.inputs || {};
+  const pSrcTxt = (m) => (m && m.src ? (SRC_BADGE_TEXT[m.src] || esc(m.src)) : '—');
+  const st = (k, v) => `<tr><td>${k}</td><td><b>${v}</b></td></tr>`;
+  if (r.blocked) {
+    const reasonCode = r.riserWeightReason || inp.riserWeightReason || '';
+    const reasonTxt = ({
+      riser_unavailable: '本次分析没有可用的冒口设计结果（尚未完成、被阻断或结果失效）',
+      item_invalid: '某个冒口结果无效',
+      item_insulated_invalid: '某个发热/保温冒口换算失败',
+      item_volume_invalid: '某个冒口缺少有效几何体积 Vr',
+      item_density_invalid: '某个冒口缺少有效密度 ρ',
+      item_weight_invalid: '某个冒口重量计算无效',
+      item_weight_inconsistent: '发热/保温冒口重量字段与 Vr×ρ 不一致',
+      cavity_invalid: '型腔数无效',
+      zero_weight: '冒口重量合计无效（为 0 或非法）',
+    })[reasonCode] || '冒口实际重量不可用';
+    return `<div class="meta">定位：基于 Campbell 思想的简化速算（ENGINEERING_REFERENCE），与经典浇注系统结果不可混拼。</div>
+      <div class="warn" style="border-color:#dc2626">⛔ <b>方式A（按已设计冒口重量计算）当前被阻断：</b>${esc(reasonTxt)}。请先完成冒口设计并重新分析，或切换到方式B「按产品重量占比估算」。</div>
+      <table>
+        <tr><td>方式A口径</td><td>W_total = W_product + W_riser实际；冒口重量取本次冒口设计结果（所有选中冒口合计，按每腔一套 × 型腔数换算为整模）</td></tr>
+        <tr><td>阻断处理</td><td>不静默使用 0，不回退方式B，不读取持久化历史冒口结果；切换到方式B时保留已填写的产品重量占比。</td></tr>
+        <tr><td>当前模式</td><td>方式A（默认，按已设计冒口重量计算）</td></tr>
+      </table>`;
+  }
+  const slot = r.slot || null;
+  const sprue = r.sprue || null;
+  const runner = r.runner || null;
+  const src = inp.sources || {};
+  const weightMode = inp.weightMode || r.weightMode || 'ratio';
+  const isActual = weightMode === 'actual';
+  const sprueShapeTxt = (r.sprueShape || 'slot') === 'circle' ? '圆形' : '长条形';
+  const runnerShapeTxt = (r.runnerShape || 'flat') === 'circle' ? '圆形' : '扁梯形';
+  const localAuto = inp.localWallAuto != null ? !!inp.localWallAuto : false;
+  const localSourceTxt = (inp.localWallSource || (localAuto ? 'model-auto' : 'user')) === 'user' ? '用户手动指定' : '模型自动识别主体壁厚（Auto）';
+  const ratioAuto = inp.productRatioAuto != null ? !!inp.productRatioAuto : !!r.productRatioIsDefault;
+  const sprueBottomTxt = sprue ? (sprue.shape === 'circle'
+    ? `⌀${fmt(sprue.bottom.diameter, 2)} mm`
+    : `宽 ${fmt(sprue.bottom.width, 2)} × 厚 ${fmt(sprue.bottom.thickness, 2)} mm`) : '—';
+  const sprueTopTxt = sprue ? (sprue.shape === 'circle'
+    ? `⌀${fmt(sprue.top.diameter, 2)} mm`
+    : `宽 ${fmt(sprue.top.width, 2)} × 厚 ${fmt(sprue.top.thickness, 2)} mm`) : '—';
+  const runnerDim = runner ? (runner.shape === 'circle'
+    ? `⌀${fmt(runner.diameter, 2)} mm`
+    : `上底 ${fmt(runner.top, 2)} / 下底 ${fmt(runner.bottom, 2)} / 高 ${fmt(runner.height, 2)} mm`) : '—';
+  const sprueThkSource = sprueShapeTxt === '长条形' ? (inp.sprueThicknessSource || (sprue && sprue.thicknessSource) || 'auto') : null;
+  const sprueThkAuto = inp.sprueThicknessAuto != null ? inp.sprueThicknessAuto : (sprue ? sprue.thicknessAuto : null);
+  const weightInputRows = isActual
+    ? `<tr><td>总重计算方式</td><td>按已设计冒口重量计算（方式A，默认）</td><td>当前设置</td></tr>
+       <tr><td>冒口实际重量（单套，全部选中冒口合计）</td><td>${fmt(inp.riserWeightPerSetKg != null ? inp.riserWeightPerSetKg : r.riserWeightPerSetKg, 3)} kg</td><td>本次冒口设计结果（Vr × ρ 逐项合计；items 非空只按明细求和）</td></tr>
+       <tr><td>冒口实际重量（整模 × 型腔数）</td><td>${fmt(inp.riserWeightMoldKg != null ? inp.riserWeightMoldKg : r.riserWeightMoldKg, 3)} kg</td><td>单套 × ${esc(String(inp.cavity ?? r.cavity ?? 1))} 件（每腔一套假设）</td></tr>`
+    : `<tr><td>总重计算方式</td><td>按产品重量占比估算（方式B）</td><td>当前设置</td></tr>
+       <tr><td>产品重量占比</td><td>${fmt(r.productRatioPct, 4)}%${ratioAuto ? '（材料默认）' : '（用户设置）'}</td><td>产品 / (产品 + 冒口)，不含浇道系统</td></tr>`;
+  const inTable = `<table>
+    <tr><th>输入 / 参数</th><th>数值</th><th>来源</th></tr>
+    <tr><td>材料大类</td><td>${esc(inp.matKey || r.mat || '—')}</td><td>${pSrcTxt(src.family ? { src: src.family } : null)}</td></tr>
+    <tr><td>单件毛坯重量</td><td>${fmt(inp.weightKg, 2)} kg</td><td>${pSrcTxt(src.weight)}</td></tr>
+    <tr><td>主体壁厚（calc_t 用）</td><td>${fmt(inp.wallMm, 1)} mm</td><td>${pSrcTxt(src.wall)}</td></tr>
+    <tr><td>型腔数</td><td>${fmt(inp.cavity, 0)} 件</td><td>${pSrcTxt(src.cavities)}</td></tr>
+    <tr><td>液态密度（当前生效，速度用）</td><td>${fmt(inp.rhoUsed, 2)} g/cm³</td><td>${inp.rhoSource === 'project-user' ? '用户覆盖（项目当前生效值）' : '内置材料表（Auto）'}</td></tr>
+    ${weightInputRows}
+    <tr><td>单件物理内浇口数</td><td>${esc(String(r.gateCount))} 个/件（整模合计 ${esc(String(r.nTotal))} 个）</td><td>用户设置/默认 4</td></tr>
+    <tr><td>内浇口连接处局部壁厚</td><td>${fmt(slot ? slot.localWallMm : null, 3)} mm${localAuto && inp.localWallAutoValue != null ? `（自动采用主体壁厚 ${fmt(inp.localWallAutoValue, 3)} mm）` : ''}</td><td>${localSourceTxt}</td></tr>
+    <tr><td>内浇口厚度</td><td>${slot ? fmt(slot.thickness, 3) + ' mm' : '—'}</td><td>${slot && slot.thicknessSource === 'user' ? '用户设置' : 'Auto（max(3, 局部壁厚/2)）'}</td></tr>
+    <tr><td>直浇道形状</td><td>${sprueShapeTxt}</td><td>${r.sprueShape === 'circle' ? '用户选择' : '默认'}</td></tr>
+    ${sprueShapeTxt === '长条形' ? `<tr><td>长条形直浇道厚度</td><td>${sprue ? fmt(sprue.bottom.thickness, 3) + ' mm' : '—'}</td><td>${sprueThkSource === 'user' ? `用户手动指定（自动推荐 ${fmt(sprueThkAuto, 3)} mm）` : `自动推荐（内部4:1工程默认，最小5mm；推荐 ${fmt(sprueThkAuto ?? (sprue ? sprue.bottom.thickness : null), 3)} mm）`}</td></tr>` : ''}
+    <tr><td>横浇道形状</td><td>${runnerShapeTxt}</td><td>${r.runnerFollowActive ? '自动跟随直浇道' : '用户设置'}</td></tr>
+  </table>`;
+  const warnings = (slot && Array.isArray(slot.warnings) && slot.warnings.length)
+    ? `<div class="warn">${slot.warnings.map(w => '⚠️ ' + esc(w)).join('<br>')}</div>` : '';
+  const widthWarn = sprue && sprue.widthWarning === 'sprue_wide'
+    ? `<div class="warn">⚠️ 直浇道宽度 ${fmt(sprue.bottom.width, 1)} mm > ${sprue.widthLimitMm ?? 100} mm（软件工程参考提示，非标准限值）：请检查砂型、模样及布置条件，必要时考虑多根直浇道；不会自动改变直浇道数量。</div>` : '';
+  const weightResultRows = isActual
+    ? `${st('总重计算方式', '方式A：按已设计冒口重量计算（默认）')}
+       ${st('产品本体总重 W_product = 单件 × 型腔数', fmt(r.Wproduct, 2) + ' kg')}
+       ${st('冒口实际重量（单套，全部选中冒口合计）', fmt(inp.riserWeightPerSetKg != null ? inp.riserWeightPerSetKg : r.riserWeightPerSetKg, 3) + ' kg')}
+       ${st('冒口实际重量（整模 = 单套 × 型腔数）', fmt(r.Wriser, 2) + ' kg')}
+       ${st('产品+冒口总重 W_total = W_product + W_riser实际', fmt(r.Wtotal, 2) + ' kg（不含浇道）')}`
+    : `${st('总重计算方式', '方式B：按产品重量占比估算')}
+       ${st('产品本体总重 W_product = 单件 × 型腔数', fmt(r.Wproduct, 2) + ' kg')}
+       ${st('产品重量占比 R', fmt(r.productRatioPct, 4) + '%')}
+       ${st('产品+冒口总重 W_total = W_product ÷ R', fmt(r.Wtotal, 2) + ' kg（不含浇道）')}
+       ${st('反算冒口重量 W_riser = W_total − W_product', fmt(r.Wriser, 2) + ' kg')}`;
+  const sprueRow = sprueShapeTxt === '长条形'
+    ? `目标 ${fmt(r.A_sprue_target, 1)} mm² · 底部 ${sprueBottomTxt} → ${sprue ? fmt(sprue.bottom.areaActual, 2) + ' mm²' : '—'}（当前采用厚度 ${sprue ? fmt(sprue.bottom.thickness, 3) : '—'} mm，${sprueThkSource === 'user' ? '用户手动指定' : '自动推荐'}；内部4:1工程默认，最小5mm；实际宽厚比 ${sprue && sprue.bottom ? fmt(sprue.bottom.aspectActual, 3) : '—'}，取整/手改后不必等于4:1） · 顶部 ${sprueTopTxt} → ${sprue ? fmt(sprue.top.areaActual, 2) + ' mm²' : '—'}（实际比 ${sprue ? fmt(sprue.areaRatioActual, 4) : '—'}）`
+    : `目标 ${fmt(r.A_sprue_target, 1)} mm² · 底部 ${sprueBottomTxt} → ${sprue ? fmt(sprue.bottom.areaActual, 2) + ' mm²' : '—'} · 顶部 ${sprueTopTxt} → ${sprue ? fmt(sprue.top.areaActual, 2) + ' mm²' : '—'}（实际比 ${sprue ? fmt(sprue.areaRatioActual, 4) : '—'}；圆形保持原有5mm取整）`;
+  return `<div class="meta">定位：基于 Campbell 思想的简化速算（ENGINEERING_REFERENCE），与经典浇注系统结果不可混拼。</div>
+  <h3>输入与参数</h3>${inTable}
+  <h3>Campbell 浇注系统结果</h3>
+  <table>
+    ${weightResultRows}
+    ${st('浇注时间 t = calc_t(mat, W_product, 主体壁厚)', fmt(r.pourTime, 3) + ' s')}
+    ${st('质量流率 ṁ = W_total ÷ t', fmt(r.mdot, 3) + ' kg/s')}
+    ${st(`Campbell 经验规则（${r.ruleGroup || '重合金'}）`, r.ruleMM2 + ' mm²/(kg/s)')}
+    ${st('总内浇口目标面积 G = K × W_total ÷ t', fmt(r.G_theory_mm2, 1) + ' mm²')}
+    ${st('实际内浇口总面积 G_实际', fmt(r.G_actual_mm2, 1) + ' mm²')}
+    ${st('最终速度 v = 1000 × ṁ ÷ (ρ × G_实际)', fmt(r.v, 3) + ' m/s（仅显示，不参与面积修正）')}
+    ${st('目标比例', '1:1:4（S 直浇道下口 : R 横浇道 : G 全部内浇口）')}
+    ${st('实际取整比例 S:R:G', esc(r.ratioActual || '—'))}
+    ${st('直浇道（' + sprueShapeTxt + '，顶部=底部实际×1.20）', sprueRow)}
+    ${st('横浇道（' + runnerShapeTxt + '）', `目标 R=S_实际 ${runner ? fmt(runner.target, 2) : '—'} mm² · 实际 ${runnerDim} → ${runner ? fmt(runner.area, 2) + ' mm²' : '—'}`)}
+    ${st('内浇口（T形缝隙）', slot ? `厚 ${fmt(slot.thickness, 3)} mm × 长 ${slot.length} mm → ${fmt(slot.area, 1)} mm²/口（合计 ${fmt(r.G_actual_mm2, 1)} mm²）` : '—')}
+    ${st('内浇口半壁厚状态', slot ? esc(slot.status || '—') : '—')}
+  </table>
+  ${warnings}${widthWarn}
+  <div class="meta">口径说明：产品重量占比 R = W_product / (W_product + W_riser)，不含直浇道/横浇道/内浇口，不等同整体出品率；方式A（默认）W_total = W_product + W_riser实际（取本次冒口设计结果，所有选中冒口合计×型腔数；items非空时只按明细求和，不重复计顶层主冒口）；方式B W_total = W_product ÷ R；面积 G = K × W_total ÷ t；t 始终按产品本体重量计算；目标比例 1:1:4 为项目目标，实际比例按最终几何面积重算。直浇道默认长条形/可改圆形；长条形4:1工程默认、最小厚度5mm、底部1mm向上取整/宽度按面积反算、宽度>100mm提示均为软件工程默认或参考，非Campbell原著统一规定；顶部=底部实际×1.20为项目设计规则（非原著普遍定律）；圆形保持原有5mm取整；横浇道扁梯形复用现有 calcTrapezoidRunner；内浇口厚度自动 = max(3, 局部壁厚/2)（项目规则最小3mm），局部壁厚留空自动采用模型识别主体壁厚；速度仅按最终实际内浇口面积显示，不参与面积二次修正。浇注时间复用产品 calc_t（非原著 13.5）。证据等级 ENGINEERING_REFERENCE；结果需试浇或常规计算复核。</div>`;
+}
+
 /** 单模块结果 → HTML 摘要（复用结果中心的展示数据，无公式） */
 function moduleResultHtml(id, r, allResults = {}) {
   const out = [];
   const stat = (k, v, ok = null) => `<tr><td>${k}</td><td><b>${v}</b>${ok === null ? '' : ok ? ' ✅' : ' ⚠️'}</td></tr>`;
   if (id === 'gating' && r) {
+    /* V2.3.0（332.txt C4）：Campbell 结果走独立报告分支，不混入经典 G/A/阻流/排气/整模账本。 */
+    if (isCampbellGating(r)) return campbellReportHtml(r);
     /* R6-S3.1（154.txt §八）：报告与结果页共用 gatingFacts 的三段/整模账目/RH 口径。
        所有缺失字段一律 fmt → '—'，不出现 undefined / NaN。 */
     const gf = gatingFacts(r, allResults);
@@ -180,6 +381,10 @@ function moduleResultHtml(id, r, allResults = {}) {
     // PHASE 73 P1 修复：s_r/r_r/g_r 缺失时原样插值会打印 "undefined : undefined : undefined"
     const ratioTxt = [r.s_r, r.r_r, r.g_r].every(v => typeof v === 'number' && Number.isFinite(v))
       ? `（${fmt(r.s_r, 2)} : ${fmt(r.r_r, 2)} : ${fmt(r.g_r, 2)}）` : '';
+    /* V2.3.0（330.txt 功能 A/B）：自定义比例显示用户设置的比例（不显示 '—'）；过滤网明确标出状态与 fv 影响。 */
+    const ratioIsCustom = r.rd?.type === '自定义';
+    const ratioNums = ratioTripleText(r);
+    const ratioName = ratioIsCustom ? `自定义比例${ratioNums ? ' ' + ratioNums : ''}` : (r.ratioKey || '—');
     const rf = gf.areas[1];
     const runnerDim = rf?.isTrapezoid
       ? `${fmt(rf.count, 0)} 条 × 上底 ${fmt(rf.top, 2)} mm × 下底 ${fmt(rf.bottom, 2)} mm × 高 ${fmt(rf.height, 2)} mm（${esc(rf.sectionLabel)}）`
@@ -190,8 +395,10 @@ function moduleResultHtml(id, r, allResults = {}) {
       ${stat('浇注时间 t', fmt(r.t, 1) + ' s')}
       ${stat('阻流截面 A', fmt(r.A, 0) + ' mm²')}
       ${stat('内浇口流速', fmt(gf.areas[2]?.velocity, 2) + ' m/s（企业上限 ≤' + fmt(r.vLimit, 1) + '）', r.vState !== 'high')}
-      ${stat('系统比例', esc(r.ratioKey || '—') + ratioTxt)}
+      ${stat('系统比例', esc(ratioName) + (ratioIsCustom ? '' : ratioTxt))}
+      ${stat('过滤网', r.filterUsed ? `已使用：fv ${fmt(r.fv, 2)}（基准 ${fmt(r.fvBase, 2)} − 0.1，企业规则）` : `未使用：fv ${fmt(r.fv, 2)}`)}
     </table>
+    ${ratioIsCustom ? `<div class="meta">自定义比例 ${esc(ratioNums || '—')}：按相对比例归一化（等比缩放等价）；企业 R7 审核上限按 1.5 m/s 显示；横浇道未手动选择截面时自动采用标准梯形。</div>` : ''}
     <h3 style="margin:14px 0 4px">直浇道 / 横浇道 / 内浇道</h3><table>
       <tr><th>部位</th><th>实际尺寸 / 数量</th><th>实际总截面</th><th>参考截面</th></tr>
       <tr><td>直浇道 S</td><td>⌀${fmt(gf.areas[0]?.diameter, 0)} mm</td><td>${fmt(gf.areas[0]?.area, 0)} mm²</td><td>${fmt(gf.areas[0]?.reference, 0)} mm²</td></tr>
@@ -232,8 +439,9 @@ function moduleResultHtml(id, r, allResults = {}) {
       </table>
       <div class="meta">发热/保温冒口以普通圆柱几何体积 V0 乘 0.4 得到目标体积，再沿用当前 H/D 反算尺寸；未重复应用补缩效率或其它体积修正。该模式属于经验估算，不套用普通目标模数判定，实际补缩效果需通过铸造模拟或生产验证。</div>`);
       if (r.items?.length > 1) {
-        out.push(`<table><tr><th>热结</th><th>设计模数 Mc</th><th>Mc 来源</th><th>发热/保温尺寸</th><th>目标体积</th><th>实际几何体积</th></tr>` +
-          r.items.map(it => `<tr><td>H${it.hsId ?? '—'}</td><td>${fmt(it.Mc, 1)} mm</td><td>${mcSrcText(it.mcSrc) || '—'}</td><td>${dimOf(it)}</td><td>${fmt(it.V1 / 1000, 1)} cm³</td><td>${fmt(it.Vactual / 1000, 1)} cm³</td></tr>`).join('') +
+        const wtOf = (it) => { const wt = riserWeightFromResult(it); return wt.ok ? fmt(wt.perSetKg, 3) + ' kg' : '—'; };
+        out.push(`<table><tr><th>热结</th><th>检出 Mc</th><th>设计模数 Mc</th><th>Mc 来源</th><th>发热/保温尺寸</th><th>目标体积</th><th>实际几何体积 Vr</th><th>冒口重量</th><th>补缩校核状态</th></tr>` +
+          r.items.map(it => `<tr><td>H${it.hsId ?? '—'}</td><td>${it.hsMc != null ? fmt(it.hsMc, 1) + ' mm' : '—'}</td><td>${fmt(it.Mc, 1)} mm</td><td>${mcSrcText(it.mcSrc) || '—'}</td><td>${dimOf(it)}</td><td>${fmt(it.V1 / 1000, 1)} cm³</td><td>${fmt(it.Vactual / 1000, 1)} cm³</td><td>${wtOf(it)}</td><td>${volumeCheckStatusText(it.volumeCheck)}</td></tr>`).join('') +
           `</table>`);
       }
       if (r.note) out.push(`<div class="meta">${esc(r.note)}</div>`);
@@ -265,7 +473,8 @@ function moduleResultHtml(id, r, allResults = {}) {
         : (hdAct != null
           ? hdAct.toFixed(2) + (Number.isFinite(hdNom) && Math.abs(hdAct - hdNom) > 0.005 ? '（名义 ' + hdNom.toFixed(2) + '）' : '')
           : '—');
-      out.push(`<table>${mcSrc ? stat('设计模数 Mc', fmt(r.Mc, 1) + ' mm（' + mcSrc + '）') : ''}${stat('冒口形状', esc(r.sd?.name || '圆柱形'))}${stat('冒口尺寸', dim)}${stat('H/D（高度 / 直径）', hdTxt)}${stat('目标冒口模数 Mr_target', fmt(MrT, 2) + ' mm（Mc × ' + fmt(r.targetRatio != null ? r.targetRatio : 1.2, 2) + '）')}${stat('实际模数 Mr_actual', fmt(r.Mr_act, 2) + ' mm（≥目标 ' + fmt(MrT, 2) + '）', r.modOk)}${stat('补缩效率', fmt(r.eff * 100, 0) + '%')}${stat('冒口体积 Vr', fmt(r.Vr / 1000, 1) + ' cm³')}${stat('可补缩量 = Vr × 补缩效率', fmt(rf?.effVCm3, 1) + ' cm³')}${r.M_neck != null ? stat('冒口颈参考 M_N', fmt(r.M_neck, 2) + ' mm') : ''}${r.d_neck != null ? stat('冒口颈直径 d_N', fmt(r.d_neck, 0) + ' mm') : ''}</table>`);
+      const wtSelf = riserWeightFromResult(r);
+      out.push(`<table>${mcSrc ? stat('设计模数 Mc', fmt(r.Mc, 1) + ' mm（' + mcSrc + '）') : ''}${stat('冒口形状', esc(r.sd?.name || '圆柱形'))}${stat('冒口尺寸', dim)}${stat('H/D（高度 / 直径）', hdTxt)}${stat('目标冒口模数 Mr_target', fmt(MrT, 2) + ' mm（Mc × ' + fmt(r.targetRatio != null ? r.targetRatio : 1.2, 2) + '）')}${stat('实际模数 Mr_actual', fmt(r.Mr_act, 2) + ' mm（≥目标 ' + fmt(MrT, 2) + '）', r.modOk)}${stat('补缩效率', fmt(r.eff * 100, 0) + '%')}${stat('冒口体积 Vr', fmt(r.Vr / 1000, 1) + ' cm³')}${wtSelf.ok ? stat('冒口实际重量（Vr × ρ）', fmt(wtSelf.perSetKg, 3) + ' kg') : ''}${stat('可补缩量 = Vr × 补缩效率', fmt(rf?.effVCm3, 1) + ' cm³')}${r.M_neck != null ? stat('冒口颈参考 M_N', fmt(r.M_neck, 2) + ' mm') : ''}${r.d_neck != null ? stat('冒口颈直径 d_N', fmt(r.d_neck, 0) + ' mm') : ''}</table>`);
       // PHASE V2.0-15（126.txt §三 / §五）：**导出报告必须带未收敛警告**。
       //   本行紧随尺寸表，说明"哪条约束通过/未通过 + 不是收敛解 + 不可当作已通过全部约束的设计结果"。
       //   措辞只描述**算法约束状态**，不外推"真实铸件会缩孔"，也不把理论计算说成已验证的生产尺寸。
@@ -277,9 +486,10 @@ function moduleResultHtml(id, r, allResults = {}) {
       //   ② 尺寸改用形状库的 label —— 原来写死「⌀D×H」，正方柱印成"⌀134"、球形印成"⌀147×H147"，是标注错误。
       if (r.items?.length > 1) {
         const dimOf = (it) => it.sd?.label ? it.sd.label(it.D, it.H) : '⌀' + fmt(it.D, 0) + '×H' + fmt(it.H, 0);
-        // S5-01：旧体积参考列已移除（不是设计判据，也不再作为用户需要处理的提示）。
-        out.push(`<table><tr><th>热结</th><th>设计模数 Mc</th><th>Mc 来源</th><th>冒口尺寸</th><th>目标模数 Mr_target</th></tr>` +
-          r.items.map(it => `<tr><td>H${it.hsId ?? '—'}</td><td>${fmt(it.Mc, 1)} mm</td><td>${mcSrcText(it.mcSrc) || '—'}</td><td>${dimOf(it)}</td><td>${fmt(it.Mr_target != null ? it.Mr_target : it.Mr_need, 2)} mm</td></tr>`).join('') +
+        // 任务344：逐热节列出冒口尺寸/重量/Vr/补缩校核状态（不得只显示主冒口）。
+        const wtOf = (it) => { const wt = riserWeightFromResult(it); return wt.ok ? fmt(wt.perSetKg, 3) + ' kg' : '—'; };
+        out.push(`<table><tr><th>热结</th><th>检出 Mc</th><th>设计模数 Mc</th><th>Mc 来源</th><th>冒口尺寸</th><th>目标模数 Mr_target</th><th>冒口体积 Vr</th><th>冒口重量</th><th>补缩校核状态</th></tr>` +
+          r.items.map(it => `<tr><td>H${it.hsId ?? '—'}</td><td>${it.hsMc != null ? fmt(it.hsMc, 1) + ' mm' : '—'}</td><td>${fmt(it.Mc, 1)} mm</td><td>${mcSrcText(it.mcSrc) || '—'}</td><td>${dimOf(it)}</td><td>${fmt(it.Mr_target != null ? it.Mr_target : it.Mr_need, 2)} mm</td><td>${fmt(it.Vr / 1000, 1)} cm³</td><td>${wtOf(it)}</td><td>${volumeCheckStatusText(it.volumeCheck)}</td></tr>`).join('') +
           `</table>`);
         // PHASE V2.0-15（126.txt §三）：多热结路径**逐个热结**给出未收敛警告 ——
         //   上表是汇总，某个热结未收敛时那一行只是"体积校核：不足"，读者无法区分
@@ -295,12 +505,36 @@ function moduleResultHtml(id, r, allResults = {}) {
       if (hasAutoMc) out.push(`<div class="meta">Mc 为基于 STL 几何计算的估计值，实际热节情况仍需结合铸件结构和工艺经验复核。</div>`);
       if (r.note) out.push(`<div class="meta">${esc(r.note)}</div>`);
     }
+    /* V2.3.0（332.txt R阶段 / 任务344）：单热节沿用顶层 volumeCheck；多热节逐项输出（含未填写/无效）+汇总。 */
+    const riserItems = (Array.isArray(r.items) && r.items.length) ? r.items : [r];
+    if (riserItems.length > 1) {
+      riserItems.forEach((it, i) => {
+        const vcH = riserVolumeCheckReportHtml(it.volumeCheck, { headingPrefix: `热节 H${it.hsId ?? i + 1} · ` });
+        if (vcH) out.push(vcH);
+      });
+      const sm = r.volumeCheckSummary;
+      if (sm && sm.total) {
+        const overall = sm.status === 'all_pass' ? `全部通过（${sm.pass}/${sm.total}）`
+          : sm.status === 'fail' ? `存在不通过（${sm.fail}/${sm.total}）`
+            : sm.status === 'invalid' ? `存在无法校核（${sm.invalid}/${sm.total}）`
+              : `尚未全部校核（已填 ${sm.pass + sm.fail}/${sm.total}）`;
+        out.push(`<h3>逐热节补缩校核汇总</h3><table>
+          <tr><td>整体状态</td><td><b>${overall}</b></td></tr>
+          <tr><td>逐项统计</td><td>通过 ${sm.pass} · 不通过 ${sm.fail} · 未填写未校核 ${sm.notProvided} · 无法校核 ${sm.invalid}</td></tr>
+        </table>
+        <div class="meta">各热节的 Vc 由工程师按各自冒口负责补缩区分别填写；当前没有可靠补缩区几何边界，软件不判定重叠、不做自动合并或按热节数平摊。整体状态只有在所有选中热节均完成且通过时才显示全部通过。</div>`);
+      }
+    } else {
+      const vcHtml = riserVolumeCheckReportHtml(r.volumeCheck);
+      if (vcHtml) out.push(vcHtml);
+    }
   } else if (id === 'yield' && r) {
     /* R6-S3（153.txt §四）/ S4（155.txt §2.2）：原报告写「铸件重量 = r.castWt（单件）」
        再除以「r.pourWt（整模 G）」，型腔数 > 1 时出品率被除以型腔数；`r.runnerWt` 还包含冒口。
        S4 在核心**新增**整模字段（旧字段语义未改），报告优先消费新字段并列整模账目；
        仍不把任何“铸件 ÷ G”百分比当作实称最终出品率。 */
-    const g = allResults?.gating || null;
+    /* V2.3.0（332.txt C阶段）：Campbell 结果不进入 yield 账本；此处仅消费经典 gating 结果。 */
+    const g = allResults?.gating && !isCampbellGating(allResults.gating) ? allResults.gating : null;
     /* S4：没有浇注系统结果时，单件 pourWt 不能与整模 castingMass 拼成一张账。
        整模账目明确标为不可核对，不把单件/整模混算。 */
     if (!g || !(g.G > 0)) {
@@ -404,12 +638,17 @@ function kpi(label, value, note = '') {
 /** 0. 摘要：先给结论，再给有效性；详细数据在后文展开。 */
 function summarySection(results, extra) {
   const g = results?.gating;
+  const gCamp = isCampbellGating(g);
   const riser = results?.riser;
   const risks = collectRisks(results || {}, { limit: 20 });
   const top = risks.slice(0, 3);
   return reportSection('0. 报告摘要',
     `<div class="rpt-kpis">
-      ${kpi('浇注系统', g ? `${fmt(g.G, 1)} kg · ${fmt(g.t, 1)} s` : '未执行', g ? `阻流截面 ${fmt(g.A, 0)} mm²` : '本次未选择浇注系统计算')}
+      ${gCamp
+        ? (g.blocked
+          ? kpi('浇注系统（Campbell 简化速算）', '未计算（方式A待完成冒口）', '请先完成冒口设计并重新分析，或切换到方式B「按产品重量占比估算」')
+          : kpi('浇注系统（Campbell 简化速算）', `${fmt(g.pourTime, 1)} s`, `总内浇口目标面积 ${fmt(g.G_theory_mm2 ?? g.A_mm2, 0)} mm² · 最终速度 ${fmt(g.v, 2)} m/s · 非原著完整方法`))
+        : kpi('浇注系统', g ? `${fmt(g.G, 1)} kg · ${fmt(g.t, 1)} s` : '未执行', g ? `阻流截面 ${fmt(g.A, 0)} mm²` : '本次未选择浇注系统计算')}
       ${kpi('冒口设计', riser ? (riser.blocked ? '不可用' : dimOfRiser(riser)) : '未执行', riser?.blocked ? '自动冒口建议已阻止' : (riser ? `设计模数 Mc ${fmt(riser.Mc, 1)} mm` : '本次未选择冒口计算'))}
       ${kpi('风险与待确认', risks.length ? `${risks.length} 项` : '无 P0/P1', top.length ? `最高 ${top[0].level}` : '请继续查看模块级提示')}
     </div>
@@ -453,7 +692,9 @@ export function buildWorkflowReport(results, extra = {}) {
   const modelSection = reportSection('1. 零件与模型信息', modelInfo);
   const headerImage = reportHeaderFigure(extra.modelImage, shownFile ? `${shownFile} 模型预览` : 'STL 模型预览');
 
-  const keyInputSection = reportSection('2. 关键输入与来源', `${paramsTable([
+  /* V2.3.0（332.txt）：经典模式关键输入保持原表；Campbell 模式只列共用/模式专属参数，不混列经典浇注专属项。 */
+  const gCampForInputs = isCampbellGating(results?.gating) || proj.getV('process.gatingMode') === 'campbell';
+  const classicKeyRows = [
     ['material.yieldSug', '设计预估出品率（用于反算 G）', '%'],
     ['production.line', '造型线'],
     ['production.method', '铸造方法'],
@@ -462,7 +703,12 @@ export function buildWorkflowReport(results, extra = {}) {
     ['process.ph', '铸件高度', 'mm', showMm],
     ['process.riserHeight', 'RH（冒口顶面高出铸件顶面）', 'mm', showRh],
     ['process.riserShape', '冒口形状', '', v => SHAPE_TEXT[v] || v],
-    ['process.ratioKey', '浇注系统比例'],
+    /* V2.3.0（R阶段）：可选 Vc——未填时 transform 返回 null 不产生行（经典报告零变化）。 */
+    ['process.riserVolumeMm3', '补缩区铸件毛坯体积 Vc（可选）', 'mm³', v => Number(v) > 0 ? fmt(v, 0) : null],
+    ['process.ratioKey', '浇注系统比例', '', v => v === RATIO_CUSTOM_KEY
+      ? `自定义（${[proj.getV('process.ratioCustomS'), proj.getV('process.ratioCustomR'), proj.getV('process.ratioCustomG')].map(formatRatioNumber).join(' : ')}）`
+      : v],
+    ['process.filterUsed', '过滤网', '', v => v ? '使用' : '不使用'],
     ['process.gateThk', '内浇道厚度', 'mm', autoHide],
     ['production.ingateN', '内浇道个数', '个', autoHide],
     ['process.runnerThk', '横浇道厚度', 'mm', autoHide],
@@ -470,7 +716,23 @@ export function buildWorkflowReport(results, extra = {}) {
     ['process.runnerSection', '横浇道截面', '', v => v || '自动'],
     ['production.trapezoidN', '梯形横浇道条数', '条', autoHide],
     ['process.ventD', '排气孔直径', 'mm', autoHide],
-  ])}<p class="rpt-muted">未列出的参数表示本次没有有效输入或使用模块内部默认值；参数来源徽章与结果页同源。</p>`);
+  ];
+  const campbellKeyRows = [
+    ['production.line', '造型线'],
+    ['production.method', '铸造方法'],
+    ['process.riserShape', '冒口形状', '', v => SHAPE_TEXT[v] || v],
+    ['process.riserVolumeMm3', '补缩区铸件毛坯体积 Vc（可选，旧单热节）', 'mm³', v => Number(v) > 0 ? fmt(v, 0) : null],
+    ['process.gatingMode', '浇注系统计算模式', '', v => v === 'campbell' ? 'Campbell新型浇注系统（简化速算）' : '经典浇注系统'],
+    ['process.campbellWeightMode', 'Campbell总重计算方式', '', v => v === 'ratio' ? '按产品重量占比估算（方式B）' : '按已设计冒口重量计算（方式A，默认）'],
+    ['process.campbellProductRatio', '产品重量占比（Campbell，方式B）', '%', v => (proj.getV('process.campbellWeightMode') || 'actual') !== 'ratio' ? null : (Number(v) > 0 ? fmt(v, 2) : '材料默认')],
+    ['process.campbellGateCount', '单件物理内浇口数', '个/件'],
+    ['process.campbellLocalWall', '内浇口连接处局部壁厚（Campbell）', 'mm', v => Number(v) > 0 ? fmt(v, 2) : '留空（自动采用模型识别主体壁厚）'],
+    ['process.campbellSprueShape', '直浇道形状（Campbell）', '', v => v === 'circle' ? '圆形' : '长条形'],
+    ['process.campbellSprueThk', '长条形直浇道手动厚度（Campbell）', 'mm', v => proj.getV('process.campbellSprueShape') === 'circle' ? null : (Number(v) > 0 ? fmt(v, 3) : '自动推荐（内部4:1工程默认）')],
+    ['process.campbellRunnerShape', '横浇道形状（Campbell）', '', v => v === 'circle' ? '圆形' : (v === 'flat' ? '扁梯形' : '自动跟随直浇道')],
+    ['process.campbellGateThk', '内浇口厚度（Campbell）', 'mm', v => Number(v) > 0 ? fmt(v, 3) : '自动'],
+  ];
+  const keyInputSection = reportSection('2. 关键输入与来源', `${paramsTable(gCampForInputs ? campbellKeyRows : classicKeyRows)}<p class="rpt-muted">未列出的参数表示本次没有有效输入或使用模块内部默认值；参数来源徽章与结果页同源。</p>`);
 
   const moduleWarnCount = doneIds.reduce((n, id) => {
     const r = results[id];
@@ -487,7 +749,8 @@ export function buildWorkflowReport(results, extra = {}) {
     results?.riser ? moduleResultHtml('riser', results.riser, results)
       : '<p class="rpt-muted">本次未执行冒口计算，或冒口结果不可用。</p>');
 
-  const gatingSection = reportSection('5. 🏗️ 浇注系统设计',
+  const gCamp = isCampbellGating(results?.gating);
+  const gatingSection = reportSection(gCamp ? '5. 🏗️ Campbell浇注系统设计（简化速算）' : '5. 🏗️ 浇注系统设计',
     results?.gating ? moduleResultHtml('gating', results.gating, results)
       : '<p class="rpt-muted">本次未执行浇注系统计算，或结果不可用。</p>');
 
@@ -497,7 +760,7 @@ export function buildWorkflowReport(results, extra = {}) {
       const c = m.find(x => x.id === id);
       return `<h3>${c?.icon || ''} ${c?.name || id}</h3>${moduleResultHtml(id, results[id], results) || '<p class="rpt-muted">该模块没有可展示的结果。</p>'}`;
     }).join('')
-    : `<p class="rpt-muted">本次未启用其他附加工艺模块。${results?.gating && results?.yield ? '出品率与整模重量账目已并入第 5 节浇注系统设计。' : ''}</p>`);
+    : `<p class="rpt-muted">本次未启用其他附加工艺模块。${results?.gating && results?.yield && !gCamp ? '出品率与整模重量账目已并入第 5 节浇注系统设计。' : ''}${gCamp ? 'Campbell 模式下不展示经典整模重量账本 / 出品率账本。' : ''}</p>`);
 
   const samplingHtml = extra.sampling?.warning
     ? `<div class="rpt-warning">⚠️ ${esc(extra.sampling.detail || '采样分辨率不足，结果需复核。')}</div>`
@@ -509,7 +772,7 @@ export function buildWorkflowReport(results, extra = {}) {
      ${moduleWarnCount ? `<p class="rpt-muted">模块级警告/提示共 ${moduleWarnCount} 条，已随对应模块列在第 4～6 节，本节不重复全文。</p>` : '<p class="rpt-muted">未发现模块级警告/提示。</p>'}
      <div class="rpt-quote"><b>适用条件：</b>材料、收缩率、补缩效率、最小壁厚、圆角、拔模斜度等均含经验参数或标准参考值，应结合本厂工艺、合金牌号、实际生产条件与首件验证使用；不得把经验值当作普遍适用的工程定律。</div>
      <div class="rpt-quote"><b>数据缺口：</b>本报告不代表已完成真实生产验证。缺少实测出品率、温度、浇注操作记录或铸造模拟结果时，只能作为设计计算记录。</div>
-     ${results?.gating ? '<div class="rpt-quote"><b>出品率口径：</b>只展示设计预估出品率与设计口径的重量分解，不把推算值称为实际出品率；实际出品率请用本厂实绩在独立「出品率与铁水重量」计算器中回算。</div>' : ''}
+     ${results?.gating && !gCamp ? '<div class="rpt-quote"><b>出品率口径：</b>只展示设计预估出品率与设计口径的重量分解，不把推算值称为实际出品率；实际出品率请用本厂实绩在独立「出品率与铁水重量」计算器中回算。</div>' : ''}
      <p class="rpt-muted">结果有效性、分析失败、缺失参数和“待重新分析”状态以第 0 节为准。</p>`);
 
   const versionSection = reportSection('8. 版本与生成信息', `<table class="rpt-table">

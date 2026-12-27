@@ -193,7 +193,8 @@ export const tests = [
       assert(r && r.D === 108 && r.H === 108 && r.d_neck === 60, `球铁 Mc15 锁定（D=${r && r.D} d_neck=${r && r.d_neck}）`);
       // 基线 = 整合前既有引擎输出（71.5 快照；引擎零改动，此值由既有公式链确定性产生）
       const g = runGating({ mat: '灰铁(HT)', pw: 100, cav: 1, wall: 12, pos: '中注', Ho: 250, ph: 200, rh: 0, ratioKey: '封闭式 常用型', gc: 2, gt: 15, rc: 2, rt: 25 });
-      assert(g && g.D_sp === 35 && Math.abs(g.t - 15.63) < 0.02, `灰铁 100kg 中注锁定（D_sp=${g && g.D_sp} t=${g && g.t}）`);
+      // V2.3.0 任务343：经典材料预估出品率默认 y_sug 75→80（G 随之变化，D_sp 35→34）；引擎公式未改。
+      assert(g && g.D_sp === 34 && Math.abs(g.t - 15.63) < 0.02, `灰铁 100kg 中注锁定（D_sp=${g && g.D_sp} t=${g && g.t}）`);
     },
   },
 ];

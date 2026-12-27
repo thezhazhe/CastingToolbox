@@ -118,6 +118,24 @@ export const V3_DEFAULTS = {
                                  //   主峰结构的一部分（14.txt 测试集实测校准）
   maxHotspots: 5,
 
+  /* ---- ③b 均匀壁厚平台过滤（G1；任务349 A-v2 / 任务350 正式实施） ----
+   * 经验性几何厚度过滤规则，只作为后处理验收过滤，不是凝固物理判断。
+   * 复用 coarseSample 已算的局部完整厚度分布 coarse.thin.tArr（不新增射线/BVH）：
+   *   p50 = median(t>0.05 有效值)；fracThin = fraction(t < uniformWallThinLineRatio × p50)
+   * 对 globalNMS 后的候选峰（R_peak = refField.R[pt]）：
+   *   fracThin < uniformWallThinFracMax 且 R_peak < uniformWallPeakRatioMax × p50
+   *   → 判为均匀壁厚平台候选（audit reason='uniform_wall_plateau'）过滤。
+   * 有效厚度样本 < uniformWallMinSamples 或 thin.tArr 缺失 → 保守不启用（保持原结果）。
+   * 校准集：任务349 12合成（含圆环/圆管/平板/凸台）+20工程+4真实STL；
+   * 稳定区间 ratio∈[1.05,1.15]、thinFracMax∈[0.005,0.01]；取 1.10 / 0.01（两侧有余量）。
+   * 注意：不得用峰点 thin.tArr[pt]（medial-axis 射线可能跨空腔跳远，如 uniformTube y45 t≈90），
+   * 只用粗采样厚度分布的中位/低尾。
+   */
+  uniformWallThinLineRatio: 0.67, // fracThin 的薄体分界线：t < 此值 × p50 计为薄体
+  uniformWallThinFracMax: 0.01,   // 主体薄体占比 < 此值 → 不存在显著更薄的薄壁主体
+  uniformWallPeakRatioMax: 1.10,  // R_peak / p50 < 此值 → 峰特征尺度未超过主体中位厚度
+  uniformWallMinSamples: 50,      // 有效厚度样本下限（不足 → 保守跳过）
+
   /* ---- ④ 多尺度（简化：13.txt §13 不要求完美 45°） ---- */
   multiscaleMinScales: 2,        // 至少 N 个尺度的 M ≥ 0.6×maxM（弱信号拒绝）
   multiscaleModulusSpread: 0.8,  // 三尺度 M 变异系数上限（外扩已删，k 保持差异）

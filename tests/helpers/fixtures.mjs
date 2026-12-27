@@ -41,6 +41,14 @@ export const MANAGED_DIRS = [
   { token: 'engineering-generated/phase15', dir: 'engineering-generated/phase15', regen: 'node tests/engineering-generated/gen_engineering.mjs' },
 ];
 
+/* 任务359（干净克隆修复）：有些测试用 path.join(HERE, 'engineering-generated', 'models', id, 'model.stl')
+   分段拼路径，源码里没有连写的 'engineering-generated/models' 字符串 → 原 token 匹配不到，干净克隆
+   不会跳过而是 ENOENT（phase18/phase19/phase350/phasev2006a1）。这里补充分段写法的匹配。 */
+const MANAGED_DIR_ALTS = {
+  'engineering-generated/models': [/(['"])engineering-generated\1\s*,\s*(['"])models\2/],
+  'engineering-generated/phase15': [/(['"])engineering-generated\1\s*,\s*(['"])phase15\2/],
+};
+
 /**
  * 某个测试文件源码里引用了哪些"缺失的"不入库夹具。
  * @param {string} src 测试文件源码
@@ -57,7 +65,7 @@ export function missingFixturesFor(src, testsDir) {
     if (!existsSync(path.join(testsDir, rel))) miss.push(rel);
   }
   for (const d of MANAGED_DIRS) {
-    if (!src.includes(d.token)) continue;
+    if (!src.includes(d.token) && !(MANAGED_DIR_ALTS[d.dir] || []).some(rx => rx.test(src))) continue;
     const abs = path.join(testsDir, d.dir);
     let has = false;
     try { has = existsSync(abs) && readdirSync(abs).length > 0; } catch (e) { has = false; }

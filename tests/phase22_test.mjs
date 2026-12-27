@@ -42,38 +42,40 @@ function hollowBoxMesh(W, t) {
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
 export const tests = [
-  /* ================= A. 显示半径规则（30.txt 三） ================= */
+  /* ================= A. 显示半径规则（30.txt 三 / 任务 348 对角线比例方案） ================= */
   {
-    name: 'A1 显示半径由区域等效半径驱动（k×r_eq）',
+    name: 'A1 显示半径由区域等效半径驱动（k×r_eq），并受包围盒对角线比例约束',
     fn: () => {
-      // 区域 100×100×100mm³ → r_eq = (3×1e6/4π)^(1/3) ≈ 62mm
+      // 区域 1000 cm³ → r_eq = (3×1e6/4π)^(1/3) ≈ 62mm；大模型 diag=10000 → 上下限 40/220
       const hs = { mc: 10, regionVolumeCm3: 1000 };
-      const { radius, characteristic } = displayRadiusFor(hs, 1000);
+      const { radius, characteristic, minR, maxR } = displayRadiusFor(hs, { diagonal: 10000 });
       assert(close(characteristic, 62.0, 0.5), `r_eq 应≈62，实际 ${characteristic}`);
-      assert(close(radius, 62.0, 0.5), `radius 应≈62（k=1），实际 ${radius}`);
+      assert(close(radius, 0.7 * characteristic, 0.01), `radius 应≈0.7×r_eq，实际 ${radius}`);
+      assert(close(minR, 40, 0.01) && close(maxR, 220, 0.01), `上下限应为 0.004/0.022×diag，实际 ${minR}/${maxR}`);
     },
   },
   {
-    name: 'A2 小热结仍可见（min 下限），大热结封顶不遮零件（max 上限）',
+    name: 'A2 对角线比例上下限：小热结抬到 minR，大热结封顶 maxR，小模型无绝对 mm 地板',
     fn: () => {
-      // 小热结：区域 100mm³ → r_eq≈2.9 → 大模型 minR=20 → 抬到 20 可见
+      // 小热结：区域 100mm³ → r_eq≈2.9；diag=1000 → minR=4 → 抬到 4 可见
       const small = displayRadiusFor({ mc: 2, regionVolumeCm3: 0.1 }, 1000);
-      assert(close(small.radius, 20, 0.01), `小热结应抬到 minR=20，实际 ${small.radius}`);
-      // 大热结：区域 1e8 mm³ → r_eq≈288 → 封顶 maxR=250
-      const big = displayRadiusFor({ mc: 100, regionVolumeCm3: 100000 }, 1000);
-      assert(close(big.radius, 250, 0.01), `大热结应封顶 maxR=250，实际 ${big.radius}`);
-      // 小模型：minR/maxR 随模型收缩
+      assert(close(small.radius, 4, 0.01), `小热结应抬到 minR=4，实际 ${small.radius}`);
+      // 大热结：区域 1e6 cm³ → r_eq≈620；diag=10000 → maxR=220 → 封顶
+      const big = displayRadiusFor({ mc: 100, regionVolumeCm3: 1000000 }, 10000);
+      assert(close(big.radius, 220, 0.01), `大热结应封顶 maxR=220，实际 ${big.radius}`);
+      // 小模型：上下限随对角线收缩（不再有 2.5/8mm 绝对地板）
       const tiny = displayRadiusFor({ mc: 5, regionVolumeCm3: 100 }, 50);
-      assert(tiny.maxR <= 13, `小模型 maxR 应 ≤13（50/4），实际 ${tiny.maxR}`);
-      assert(tiny.minR >= 2.5, `小模型 minR 保底 2.5，实际 ${tiny.minR}`);
+      assert(close(tiny.minR, 0.2, 0.001), `小模型 minR 应=0.2（50×0.004），实际 ${tiny.minR}`);
+      assert(close(tiny.maxR, 1.1, 0.001), `小模型 maxR 应=1.1（50×0.022），实际 ${tiny.maxR}`);
+      assert(tiny.radius <= tiny.maxR + 1e-9, '小模型不得突破 maxR');
     },
   },
   {
     name: 'A3 无体积数据时 mc 兜底；不修改 hs',
     fn: () => {
       const hs = { mc: 12, x: 1, y: 2, z: 3 };
-      const { radius } = displayRadiusFor(hs, 200);
-      assert(close(radius, 12, 0.01), `mc 兜底 radius 应=12，实际 ${radius}`);
+      const { radius } = displayRadiusFor(hs, 1000);
+      assert(close(radius, 8.4, 0.01), `mc 兜底 radius 应=0.7×12=8.4，实际 ${radius}`);
       assert(hs.mc === 12 && hs.x === 1, 'displayRadiusFor 不得修改 hs');
       assert(regionEqRadius(0) === null && regionEqRadius(-5) === null, '无体积 → null');
     },

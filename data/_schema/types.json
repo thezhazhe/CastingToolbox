@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "description": "318-F 知识类型注册表。DATA_INDEX 中的每个分类必须在此登记；scripts/validate_data.mjs 以本表为唯一校验依据，js/search.js 加载时按本表识别类型。新增类型 = 在此登记 + data/<dir>/ + DATA_INDEX + taxonomy 节点。",
+  "enums": {
+    "confidence": ["high", "medium-high", "medium"],
+    "evidenceStatus": [
+      "SOURCE_REGISTERED",
+      "SOURCE_VERIFIED",
+      "ENGINEERING_REVIEWED",
+      "INDEPENDENTLY_CORROBORATED",
+      "READY_FOR_KNOWLEDGE_BASE"
+    ],
+    "allowedUse": ["knowledge", "reference_only", "do_not_use_for_calc"],
+    "caseRecordType": ["case", "failure", "diagnostic", "tip", "improvement"],
+    "sourceType": ["book", "standard", "paper", "enterprise", "vendor", "web", "production_record", "other"]
+  },
+  "types": {
+    "materials": {
+      "dir": "materials",
+      "category": "material",
+      "label": "材料",
+      "required": ["id", "title", "category", "keywords", "content", "reference", "confidence"],
+      "confidenceRequired": true
+    },
+    "rawmaterials": {
+      "dir": "rawmaterials",
+      "category": "rawmaterial",
+      "label": "原辅材料",
+      "required": ["id", "title", "category", "keywords", "content", "reference", "confidence"],
+      "confidenceRequired": true
+    },
+    "defects": {
+      "dir": "defects",
+      "category": "defect",
+      "label": "缺陷",
+      "required": ["id", "title", "category", "keywords", "content", "reference", "confidence"],
+      "confidenceRequired": true
+    },
+    "process": {
+      "dir": "process",
+      "category": "process",
+      "label": "工艺",
+      "required": ["id", "title", "category", "keywords", "content", "reference", "confidence"],
+      "confidenceRequired": true
+    },
+    "equipment": {
+      "dir": "equipment",
+      "category": "equipment",
+      "label": "设备",
+      "required": ["id", "title", "category", "keywords", "content", "reference", "confidence"],
+      "confidenceRequired": true
+    },
+    "rules": {
+      "dir": "rules",
+      "category": "rule",
+      "label": "工艺原则",
+      "required": ["id", "title", "category", "keywords", "content", "reference", "confidence"],
+      "confidenceRequired": true
+    },
+    "campbell": {
+      "dir": "campbell",
+      "category": null,
+      "label": "Campbell 浇注方法",
+      "required": ["id", "title", "keywords", "content", "reference", "evidence"],
+      "confidenceRequired": false
+    },
+    "disa": {
+      "dir": "disa",
+      "category": "disa",
+      "label": "DISA 垂直造型线",
+      "required": ["id", "title", "category", "keywords", "content", "reference", "confidence"],
+      "confidenceRequired": true
+    },
+    "cases": {
+      "dir": "cases",
+      "category": "case",
+      "label": "工程案例与经验",
+      "required": ["id", "title", "category", "recordType", "summary", "problem", "source", "links", "evidenceStatus", "allowedUse"],
+      "confidenceRequired": false,
+      "recordTypeEnum": "caseRecordType",
+      "allowedUseRequired": "reference_only",
+      "linkTargets": {
+        "defects": "defects",
+        "materials": "materials",
+        "processes": "process",
+        "equipment": "equipment",
+        "rules": "rules",
+        "calcs": "__calcs__",
+        "cases": "cases"
+      }
+    }
+  }
+}

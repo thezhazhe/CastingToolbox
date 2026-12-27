@@ -170,7 +170,10 @@ export const tests = [
       same(riser({ geom: 'INVALID' }).mcSrc, 'STL_GEOMETRY_ANALYSIS', 'INVALID + 自动 Mc 的来源');
       same(riser({ geom: 'INVALID', mc: 20, mcUser: true }).mcSrc, 'USER_OVERRIDE', 'INVALID + 用户 Mc 的来源');
       same(riser({}).mcSrc, 'STL_GEOMETRY_ANALYSIS', 'VALID + 自动 Mc 的来源');
-      same(riser({ hs: 'NO_HOTSPOT', items: [] }).mcSrc, 'DERIVED', '壁厚兜底的来源');
+      same(riser({ hs: 'none', items: [] }).mcSrc, 'DERIVED', 'none 手动模式壁厚兼容路径的来源');
+      const noHot = riser({ hs: 'NO_HOTSPOT', items: [] });
+      assert(noHot.blocked === true && noHot.reason === 'no_hotspot', 'NO_HOTSPOT 无人工 Mc 应阻断');
+      assert(noHot.mcSrc === null || noHot.mcSrc === undefined, '阻断结果不得伪造 mcSrc');
       // 其他阻断状态仍是 BLOCK，且它们自己的说明没有被本次改动污染
       const fail = riser({ hs: 'INSUFFICIENT_RESOLUTION', items: [] });
       assert(fail.blocked === true && fail.level === BLOCK, '分析失败仍应 blocked + BLOCK');

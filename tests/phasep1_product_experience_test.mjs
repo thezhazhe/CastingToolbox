@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { CALCULATORS } from '../calcs/registry.js';
 import { GUIDE_TOPICS, GUIDE_BY_ID } from '../js/views/guideContent.js';
 import { materialTipState, maxDetectedHotspotMc, DUCTILE_MC_LIMIT_MM, conditionMaterialTipHtml, grayIronRiserTipHtml } from '../js/views/materialTips.js';
+import { VERSION_LABEL } from '../js/version.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -65,7 +66,7 @@ export const tests = [
       assert(conditionMaterialTipHtml('球铁', 'ok', [{ mc: 4.9 }]) === '', '球铁 >4.8 条件卡不显示');
       const dc = read('js/views/designCenter.js');
       const rc = read('js/views/resultsCenter.js');
-      assert(dc.includes('conditionMaterialTipHtml'), '分析条件区调用球铁条件卡 helper');
+      assert(!dc.includes('conditionMaterialTipHtml') && !dc.includes('data-riser-material-tip'), '任务347：球铁提示不再显示于分析条件或冒口参数区（helper 保留在 materialTips.js）');
       assert(!/materialTipHtml\(/.test(dc), '分析条件区不再直接渲染灰铁提示');
       assert(rc.includes('grayIronRiserTipHtml'), '冒口结果区复用灰铁提示 helper');
       assert(rc.includes('data-riser-material-tip'), '冒口结果区有独立提示容器');
@@ -79,7 +80,7 @@ export const tests = [
       assert(html.includes('id="btnGuide"'), '顶栏指南按钮存在');
       assert(html.includes('id="guideModal"') && html.includes('id="guideRoot"'), '指南弹窗容器存在');
       assert(html.includes('https://github.com/thezhazhe/CastingToolbox/issues'), 'GitHub Issues 链接存在');
-      assert(html.includes('<b>版本：</b>v2.1.0 '), '关于弹窗保留版本一致性口径');
+      assert(html.includes('<b>版本：</b>' + VERSION_LABEL + ' '), '关于弹窗保留版本一致性口径（随 js/version.js）');
       const zh = read('js/i18n/zh-CN.js');
       const en = read('js/i18n/en-US.js');
       for (const k of ["'topbar.guide'", "'guide.kicker'", "'feedback.title'"]) {

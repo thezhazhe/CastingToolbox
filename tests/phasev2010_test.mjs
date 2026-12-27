@@ -97,9 +97,11 @@ export const tests = [
       same(r.level, WARN, '几何 VALID + 自动 Mc 应维持 WARNING_REVIEW');
       assert(r.level !== SAFE, '未确认的自动 Mc 不得给"可直接采用"');
       assert(!!r.note, '未确认提示必须仍在');
-      // 几何 WARNING / NO_HOTSPOT 兜底 同样是 WARNING_REVIEW（原规则）
+      // 几何 WARNING / 手动模式兼容路径 同样是 WARNING_REVIEW
       same(riser({ geom: 'WARNING' }).level, WARN, '几何 WARNING 应维持 WARNING_REVIEW');
-      same(riser({ hs: 'NO_HOTSPOT', items: [] }).level, WARN, 'NO_HOTSPOT 壁厚兜底应维持 WARNING_REVIEW');
+      same(riser({ hs: 'none', items: [] }).level, WARN, 'none 手动模式 wallHot 兼容路径应维持 WARNING_REVIEW');
+      // 299：NO_HOTSPOT 无人工 Mc → 自动冒口阻断
+      same(riser({ hs: 'NO_HOTSPOT', items: [] }).level, BLOCK, 'NO_HOTSPOT 无人工 Mc 必须 BLOCK');
     },
   },
 

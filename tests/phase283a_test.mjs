@@ -51,19 +51,25 @@ export const tests = [
     },
   },
   {
-    name: '28.3-A-2 riser 消费：无热结用 wallHot，有热结用 mcHotspot',
+    name: '28.3-A-2 riser 消费：无热结不再 wallHot 兜底；人工 mcHotspot 放行；有热结 mcHotspot',
     fn: () => {
       proj.reset();
       proj.set('material.family', '球铁', proj.SRC.USER_INPUT, proj.CONF.USER_CONFIRMED);
       proj.set('geometry.blankWeightKg', 10, proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.HIGH);
-      // 无热结：wallHot=12
+      // 无热结：自动 wallHot / 自动 mcHotspot 都不能生成自动冒口
+      proj.set('hotspots.status', 'NO_HOTSPOT', proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.MEDIUM);
       proj.set('process.wallHot', 12, proj.SRC.DERIVED, proj.CONF.MEDIUM);
       proj.set('process.mcHotspot', 30, proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.HIGH);
       const r1 = manifest('riser').calculate();
-      assert(r1 && Math.abs(r1.Mc - 12) < 1e-9, `无热结应取 wallHot=12（实际 ${r1?.Mc}）`);
+      assert(r1 && r1.blocked === true && r1.reason === 'no_hotspot', '无热结无人工 Mc 应阻断');
+      // 人工 Mc → 放行
+      proj.set('process.mcHotspot', 15, proj.SRC.USER_OVERRIDE, proj.CONF.USER_CONFIRMED);
+      const r1b = manifest('riser').calculate();
+      assert(r1b && Math.abs(r1b.Mc - 15) < 1e-9, `无热结人工 mcHotspot 应取 15（实际 ${r1b?.Mc}）`);
       // 有热结：mcHotspot=30（PHASE 29 门禁要求完整状态——writeHotspotsToProject 写 status+items）
       proj.set('hotspots.status', 'ok', proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.MEDIUM);
       proj.set('hotspots.items', [{ id: 1, mc: 30 }], proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.MEDIUM);
+      proj.set('process.mcHotspot', 30, proj.SRC.STL_GEOMETRY_ANALYSIS, proj.CONF.HIGH);
       const r2 = manifest('riser').calculate();
       assert(r2 && Math.abs(r2.Mc - 30) < 1e-9, `有热结应取 mcHotspot=30（实际 ${r2?.Mc}）`);
     },

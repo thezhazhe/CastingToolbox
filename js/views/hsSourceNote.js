@@ -12,9 +12,10 @@
 //   调用方只负责渲染。判定依据一律取自 `calcs/calcManifest.js` 的真实分支，
 //   不重复实现任何计算规则（§二「不为了恢复帮助而复制一份重复的计算逻辑」）。
 //
-// 五态 → 实际计算路径（`calcs/calcManifest.js:213-265` 逐支核对）：
+// 五态 → 实际计算路径（`calcs/calcManifest.js` 冒口分支逐支核对）：
 //   ok                      → `process.mcHotspot`（STL 检出）或用户确认值
-//   NO_HOTSPOT              → `process.wallHot`（= 可信主体壁厚 ÷ 2）
+//   NO_HOTSPOT              → **blocked**，除非用户显式填了 Mc（人工放行）；
+//                             不再自动使用「主体壁厚 ÷ 2」作为 Mc。
 //   LOW_CONFIDENCE          → **blocked**，除非用户显式填了 Mc（人工放行）
 //   INSUFFICIENT_RESOLUTION → **blocked**，除非用户显式填了 Mc（人工放行）
 //   none（无 STL / 已清空）  → 用户填的 mcHotspot，或 wallHot
@@ -26,11 +27,13 @@ export const HS_SRC_KIND = {
   STL: 'stl',                 // ok：STL 检出的最大热结模数
   STL_MULTI: 'stl-multi',     // ok + 勾选了热结：逐热结各自计算
   USER: 'user',               // 用户显式输入的 Mc（含人工放行）
-  WALL: 'wall',               // NO_HOTSPOT：主体壁厚 ÷ 2 兜底
+  WALL: 'wall',               // 保留枚举：旧调用方兼容；NO_HOTSPOT 已不再自动壁厚兜底
   BLOCKED_LOWCONF: 'blocked-lowconf',
   BLOCKED_RESOLUTION: 'blocked-resolution',
+  BLOCKED_NO_HOTSPOT: 'blocked-no-hotspot', // NO_HOTSPOT 且无人工 Mc
+  BLOCKED_INVALID_STATE: 'blocked-invalid-state', // ERROR / ok 但无有效热结（301 B1）
   NONE: 'none',               // 无 STL / 已清空
-  UNCOMPUTABLE: 'uncomputable', // 有 STL 但 wallHot 也是 0 —— 算不出 Mc
+  UNCOMPUTABLE: 'uncomputable', // 有 STL 但没有可用的 Mc 来源 —— 算不出 Mc
 };
 
 /** 用户显式给过值（与 `calcManifest` 的 `isUserVal` 同口径：来源 + 正值，两个条件都要） */
@@ -61,9 +64,13 @@ export function hsSourceInfo(inp = {}) {
   const wallHot = inp.wallHot || null;
   const itemCount = inp.itemCount ?? 0;
   const idSet = Array.isArray(inp.itemIds) ? new Set(inp.itemIds) : null;
-  const picks = (inp.picks || [])
-    .filter(p => p && p.id != null && p.mc > 0)
-    .filter(p => !idSet || idSet.has(p.id));   // 同 calcManifest 的 `pickedHot = picks.filter(p => hsById.has(p.id))`
+  // 301 B1：勾选只在 status=ok 时生效（与 calcManifest 同一条门禁）。
+  //   NO_HOTSPOT/ERROR 等异常状态残留的 hsPick 不能再被文案当作“已选”。
+  const picks = status === 'ok'
+    ? (inp.picks || [])
+      .filter(p => p && p.id != null && p.mc > 0)
+      .filter(p => !idSet || idSet.has(p.id))   // 同 calcManifest 的 `pickedHot = picks.filter(p => hsById.has(p.id))`
+    : [];
   const geomStatus = inp.geomStatus || 'VALID';
   const hardBlocked = geomStatus === 'INVALID';
   const wallMc = wallHot && wallHot.v > 0 ? wallHot.v : null;
@@ -85,13 +92,13 @@ export function hsSourceInfo(inp = {}) {
   /* ---- ② 用户显式填了 Mc ⇒ 人工放行（`calcManifest` 的 userMc 分支，逐支同序） ----
      优先级必须与那边**一字不差**，否则界面说"用的是用户值"而实际用了别的：
        有热结项  → 只看 mcHotspot（`else if (hs.length > 0)`）
-       无热结项  → 先 wallHot（`else if (isUserVal(wallHotSrc))`），再 mcHotspot
+       无热结项  → 先 mcHotspot（参数面板的人工 Mc 入口），再 wallHot（旧版历史用户值）
      ⚠ 用 `itemCount` 而不是 `status` 来分这两种：`LOW_CONFIDENCE` 的 items 非空、
        `INSUFFICIENT_RESOLUTION` 的 items 为空，正是 `hs.length` 在那边区分的依据。 */
   const userMcVal = (() => {
     if (itemCount > 0) return isUserVal(mcHotspot) ? mcHotspot.v : null;
-    if (isUserVal(wallHot)) return wallHot.v;
     if (isUserVal(mcHotspot)) return mcHotspot.v;
+    if (isUserVal(wallHot)) return wallHot.v;
     return null;
   })();
   if (userMcVal != null) {
@@ -116,22 +123,24 @@ export function hsSourceInfo(inp = {}) {
   /* ---- ③ 未填 Mc：按真实计算路径分状态 ---- */
   switch (status) {
     case 'ok':
+      // 301 B1：status=ok 但没有可用热结项属于异常持久化状态；calcManifest 会阻断。
+      if (itemCount <= 0) {
+        return out(HS_SRC_KIND.BLOCKED_INVALID_STATE, 'bad', true, null,
+          '热结分析状态异常（{s}）：已停止自动冒口建议。请重新分析；如仍需继续，请人工填写 Mc。',
+          [statusText(status)]);
+      }
       if (!(mcHotspot?.v > 0)) return notComputable(HS_SRC_KIND.UNCOMPUTABLE);
       return out(HS_SRC_KIND.STL, 'warn', false, mcHotspot.v,
-        '来源：STL 热结检测（最大热结 H1）——自动估计值，尚需核对。',
+        '来源：STL 热结检测（最大设计 Mc）——自动估计值，尚需核对。',
         [],
         '检出多个热结时，其余热结需分别勾选后才参与冒口设计；当前值尚未验证适用于所有几何，请核对热节壁厚后确认。');
 
     case 'NO_HOTSPOT':
-      if (wallMc == null) return notComputable(HS_SRC_KIND.UNCOMPUTABLE);
-      /* ⚠ 149 §三 末段：这一支必须**把 reason 带出来**。
-         NO_HOTSPOT 有三种来源：uniform（真均匀）/ no_candidate（未达阈值）/ **rejected**
-         （`hotspotV3.js:240` 的裸字符串，有候选但全被筛掉）。原设计中心文案不带 reason，
-         于是 rejected 一律被显示成"未检测到可靠热点"，与"无热结"混为一谈。
-         reason 为空时（理论上不该发生）不加这句，不显示空的"原因："。 */
-      return out(HS_SRC_KIND.WALL, 'warn', false, wallMc,
-        '未检测到可靠热点：冒口按壁厚/结构参考值（主体壁厚 ÷ 2 = {v} mm）估算——不是 STL 识别出的热点，建议结合工艺经验复核。',
-        [fmt1(wallMc)],
+      /* NO_HOTSPOT 不再自动使用 wallHot：没有人工 Mc 就阻断自动冒口建议。
+         分支必须**把 reason 带出来**（uniform / no_candidate / rejected 语义不同）。 */
+      return out(HS_SRC_KIND.BLOCKED_NO_HOTSPOT, 'bad', true, null,
+        '未识别到可靠热节：当前没有可自动确认的 Mc。请在下方「热节模数 Mc」人工填写并经工艺确认；未填写时不会自动生成冒口尺寸，也不会使用主体壁厚 ÷ 2 自动估算。',
+        [],
         reasonText ? '热结分析原因：{r}' : null,
         reasonText ? [reasonText] : []);
 
@@ -147,7 +156,14 @@ export function hsSourceInfo(inp = {}) {
         [reasonText]);
 
     default: {
-      // 'none'（无 STL / 已清空）与任何未知状态：兜底路径在 calcManifest 里取 wallHot
+      // 301 B1：除 none 外的未知状态（如 ERROR / ok 但无可用热结）与 calcManifest
+      //   的 invalid_state 阻断同口径；不得显示 wallHot 兜底值。
+      if (status !== 'none') {
+        return out(HS_SRC_KIND.BLOCKED_INVALID_STATE, 'bad', true, null,
+          '热结分析状态异常（{s}）：已停止自动冒口建议。请重新分析；如仍需继续，请人工填写 Mc。',
+          [statusText(status)]);
+      }
+      // 'none'（无 STL / 已清空）：兜底路径在 calcManifest 里取 wallHot
       if (wallMc == null) return notComputable(HS_SRC_KIND.UNCOMPUTABLE);
       return out(HS_SRC_KIND.NONE, 'warn', false, wallMc,
         '当前没有 STL 热结检测结果：冒口按壁厚/结构参考值（主体壁厚 ÷ 2 = {v} mm）估算，不是 STL 识别出的热点。',

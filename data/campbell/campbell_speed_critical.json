@@ -19,5 +19,7 @@
     ],
     "notes": "临界落差书中有 3 套数值（表 2.2 / 10.2 / 12.2）；引用时注明口径。"
   },
-  "reference": { "book": "Complete Casting Handbook", "chapter": "10.2 Rule 2 + 11.2/11.3 + 12.4.3", "author": "John Campbell", "kind": "book", "school": "Campbell", "method": "Campbell Gating" }
+  "reference": { "book": "Complete Casting Handbook", "chapter": "10.2 Rule 2 + 11.2/11.3 + 12.4.3", "author": "John Campbell", "kind": "book", "school": "Campbell", "method": "Campbell Gating" },
+  "sourceRefs": [{"sourceId": "SRC-BOOK-CCH", "chapter": "10.2 Rule 2 + 11.2/11.3 + 12.4.3", "status": "SOURCE_REGISTERED", "note": "仅登记来源与章节；页码未回原图确认，未填写。"}],
+  "evidenceStatus": ["SOURCE_REGISTERED"]
 }

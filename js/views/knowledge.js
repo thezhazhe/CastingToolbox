@@ -3,13 +3,15 @@
 // 树结构来自 data/taxonomy.js（组织层，数据文件不动）
 // 主题 → 分支 → 分组 → 条目卡片；双显条目（links）跨主题可查
 // ============================================================
-import { loadKnowledge, searchKnowledge, searchCalcs } from '../search.js';
+import { loadKnowledge, searchKnowledge, searchCalcs, getSearchExpansion } from '../search.js';
 import { CALCULATORS } from '../../calcs/registry.js';
 import { TAXONOMY, themeOfId } from '../../data/taxonomy.js';
 import { TAGS } from '../../data/tags.js';
 import { isUnlocked } from '../devmode.js';
 import * as context from '../context.js';
 import { t } from '../i18n/index.js';   // PHASE 72：知识库中文提示（§十六）
+// 318-F：案例与经验（渲染/关联）——共享模块，避免与 knowledge.js 循环依赖
+import { caseCardHtml, caseMiniCardHtml, renderCaseDetail, relatedCasesFor, EVIDENCE_PLAIN } from './caseView.js';
 
 // 字段键 → 中文标签（材料等结构化内容的详情渲染用）
 const FIELD_LABELS = {
@@ -154,15 +156,16 @@ function searchCategory(doc) {
   if (doc._cat === 'materials') return 'materials';
   if (doc._cat === 'defects') return 'defects';
   if (doc._cat === 'rules') return 'rule';
+  if (doc._cat === 'cases') return 'cases';
   const stdText = (doc.title || '') + ' ' + (doc.keywords || []).join(' ') + ' ' + (doc.content?.standard || '');
   if (/GB(\/T)?\s*\d/.test(stdText)) return 'std';
   return 'kb';
 }
-const SEARCH_GROUP_LABEL = { materials: '🧪 材料', kb: '📖 知识', defects: '🩹 常见缺陷', std: '📜 标准', rule: '🧭 工艺原则' };
+const SEARCH_GROUP_LABEL = { materials: '🧪 材料', kb: '📖 知识', defects: '🩹 常见缺陷', std: '📜 标准', rule: '🧭 工艺原则', cases: '🧾 工程案例' };
 
-/* 分类色条类（复用 searchCategory 判定：材料蓝 / 缺陷玫红 / 标准绿 / 知识紫 / 规则琥珀） */
+/* 分类色条类（复用 searchCategory 判定：材料蓝 / 缺陷玫红 / 标准绿 / 知识紫 / 规则琥珀；案例沿用琥珀色） */
 function catClass(doc) {
-  const CAT_CLS = { materials: 'cat-mat', defects: 'cat-def', std: 'cat-std', kb: 'cat-kb', rule: 'cat-rule' };
+  const CAT_CLS = { materials: 'cat-mat', defects: 'cat-def', std: 'cat-std', kb: 'cat-kb', rule: 'cat-rule', cases: 'cat-rule' };
   return CAT_CLS[searchCategory(doc)] || 'cat-kb';
 }
 
@@ -188,6 +191,12 @@ async function renderSearch(container) {
     return;
   }
   const kResults = searchKnowledge(q, docs);
+  // 318-J（P1）：同义词/相关词扩展提示（只说明“还查了哪些相关词”，不合并概念；无扩展时为空）
+  const exp = getSearchExpansion(q);
+  const extraTerms = exp.terms.filter((tm) => !q.toLowerCase().includes(tm.toLowerCase()));
+  const expNote = exp.notes.length
+    ? `<div class="search-expansion-note"><b>🔎 相关词查找：</b>已同时检索 ${extraTerms.map(escapeHtml).join('、')}。${exp.notes.map(escapeHtml).join(' ')}</div>`
+    : '';
   // 相关计算器 = 关键词匹配 + 命中知识条目显式关联（related_calcs）
   const calcs = searchCalcs(q);
   for (const r of kResults) {
@@ -197,7 +206,7 @@ async function renderSearch(container) {
     }
   }
   // 分类分组
-  const groups = { materials: [], kb: [], defects: [], std: [], rule: [] };
+  const groups = { materials: [], kb: [], defects: [], std: [], rule: [], cases: [] };
   for (const r of kResults) groups[searchCategory(r.doc)].push(r);
   // 符合生产场景（按标签匹配，只提升不隐藏，结果稳定）
   const ctxMatches = context.hasAny()
@@ -216,13 +225,14 @@ async function renderSearch(container) {
     <div class="group-title" style="margin:18px 0 8px">${SEARCH_GROUP_LABEL[key]}（${groups[key].length}）</div>
     <div class="kb-list">${groups[key].map(r => cardHtml(r.doc, { snippet: r.snippet })).join('')}</div>` : '';
   // 分高者先显示；同分时按 材料 > 缺陷 > 标准 > 知识 的偏好顺序（搜 QT450 材料组在前）
-  const GROUP_PRIORITY = { ctx: -1, materials: 0, defects: 1, std: 2, rule: 3, kb: 4, calcs: 5 };
+  const GROUP_PRIORITY = { ctx: -1, materials: 0, defects: 1, cases: 2, std: 3, rule: 4, kb: 5, calcs: 6 };
   const sections = [];
   if (ctxMatches.length) sections.push({ key: 'ctx', score: Infinity, html: `
     <div class="group-title" style="margin:14px 0 8px;color:var(--primary)">🎯 符合生产场景（${ctxMatches.length}）</div>
     <div class="kb-list">${ctxMatches.map(r => cardHtml(r.doc, { snippet: r.snippet })).join('')}</div>` });
   sections.push(
     { key: 'defects', score: groupMax('defects'), html: groupHtml('defects') },
+    { key: 'cases', score: groupMax('cases'), html: groupHtml('cases') },
     { key: 'std', score: groupMax('std'), html: groupHtml('std') },
     { key: 'rule', score: groupMax('rule'), html: groupHtml('rule') },
     { key: 'materials', score: groupMax('materials'), html: groupHtml('materials') },
@@ -244,6 +254,7 @@ async function renderSearch(container) {
         <button class="btn btn-ghost" id="kb_clear" style="margin-left:8px;padding:4px 12px">✕ 清除</button></p>
     </div>
     ${kbNote}
+    ${expNote}
     ${sections.map(s => s.html).join('')}
     ${kResults.length === 0 && calcs.length === 0
       ? `<div class="card"><div class="empty"><div class="empty-icon">🔍</div><div class="empty-title">没有找到“${escapeHtml(q)}”</div><div class="empty-sub">试试材料牌号（如 QT450）、缺陷名（如 气孔）、工艺词（如 浇注温度）。</div></div></div>` : ''}
@@ -281,10 +292,13 @@ function relatedCalcsOf(doc) {
 
 function renderDetail(container, doc, docs) {
   window.scrollTo(0, 0);   // 搜索结果/相关条目点进详情是"原地渲染"（不走 hash），必须手动回顶部
+  if (doc._cat === 'cases') return renderCaseDetail(container, doc, docs);   // 318-F：案例详情走独立渲染
   const theme = themeOfId(doc.id);
   const themeName = theme ? `${theme.icon} ${theme.name}` : (doc._cat || '');
   // 相关计算工具
   const relCalcs = relatedCalcsOf(doc);
+  // 318-F：被案例 links 引用的相关案例（双向关联：知识 → 案例）
+  const relCases = relatedCasesFor(doc.id, docs);
   // 常见缺陷（同材质，共享 mat: 标签；缺陷类条目本身不再互链缺陷）
   const relDefects = doc._cat !== 'defects'
     ? docs.filter(d => d._cat === 'defects' && d.id !== doc.id && sharesTag(doc, d, 'mat'))
@@ -310,15 +324,15 @@ function renderDetail(container, doc, docs) {
   </div>`;
 
   container.innerHTML = `
-    <div class="page-head" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
-      <div>
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
-          <button class="btn btn-ghost" data-back>← 返回</button>
+    <div class="page-head kb-detail-head">
+      <div class="kb-detail-head-main">
+        <div class="kb-title-row">
+          <button class="btn btn-ghost kb-back" data-back>← 返回</button>
           <h1 class="page-title" style="font-size:1.2rem">${escapeHtml(doc.title)}</h1>
         </div>
         <p class="page-sub">${(doc.keywords || []).map(k => `<span class="chip">${escapeHtml(k)}</span>`).join(' ')}</p>
       </div>
-      <span class="chip primary">${themeName}</span>${confText(doc.confidence)}${relText(doc)}${evidText(doc)}
+      <div class="kb-detail-badges"><span class="chip primary">${themeName}</span>${trustBadges(doc)}</div>
     </div>
     ${quickFactsHTML(doc)}
     <div class="card section-card">
@@ -331,6 +345,11 @@ function renderDetail(container, doc, docs) {
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
         ${relCalcs.map(c => `<button class="btn btn-ghost" data-open-calc="${c.id}" style="padding:4px 12px;font-size:.76rem">${c.icon} ${c.name} →</button>`).join('')}
       </div>
+    </div>` : ''}
+    ${relCases.length > 0 ? `
+    <div class="card section-card" style="margin-top:14px">
+      <div class="section-card-title">🧾 相关案例与经验</div>
+      <div class="kb-list" style="margin-top:8px">${relCases.map(caseMiniCardHtml).join('')}</div>
     </div>` : ''}
     ${relDefects.length > 0 ? `
     <div class="card section-card" style="margin-top:14px">
@@ -350,6 +369,7 @@ function renderDetail(container, doc, docs) {
     <div class="card section-card" style="margin-top:14px">
       <div class="section-card-title">📌 出处</div>
       <div class="field-hint">《${escapeHtml(doc.reference?.book || '—')}》${doc.reference?.chapter ? ` · ${escapeHtml(doc.reference.chapter)}` : ''}</div>
+      ${Array.isArray(doc.sourceRefs) && doc.sourceRefs.length ? `<div class="field-hint" style="margin-top:4px">来源登记：${doc.sourceRefs.map(r => `${escapeHtml(r.chapter || '')}${r.pdfPage ? ` · PDF p.${escapeHtml(r.pdfPage)}` : ''}（${escapeHtml(EVIDENCE_PLAIN[r.status] || r.status || '')}）`).join('；')}</div>` : ''}
     </div>
   `;
   container.querySelector('[data-back]').addEventListener('click', () => {
@@ -371,6 +391,12 @@ function renderDetail(container, doc, docs) {
     }));
   container.querySelectorAll('[data-open-calc]').forEach(el =>
     el.addEventListener('click', () => { location.hash = '#/calculators/' + el.dataset.openCalc; }));
+  // 318-F：相关案例卡片 → 案例详情（hash 路由）；记下来源，便于“返回”
+  container.querySelectorAll('[data-case-link]').forEach(el =>
+    el.addEventListener('click', () => {
+      try { sessionStorage.setItem('ct-case-return', location.hash || '#/home'); } catch (e) {}
+      location.hash = '#/cases/' + el.dataset.caseLink;
+    }));
 }
 
 /* ================= 关键数字速览（全类目） ================= */
@@ -419,13 +445,14 @@ function quickFactsHTML(doc) {
 
 /* ================= 条目卡片 ================= */
 export function cardHtml(doc, opts = {}) {
+  if (doc._cat === 'cases') return caseCardHtml(doc, opts);
   const theme = themeOfId(doc.id);
   const meta = `${theme ? theme.icon + ' ' + theme.name : doc._cat}${opts.linked ? ' · 🔗 双显' : ''} · 《${doc.reference?.book || ''}》`;
   return `<div class="card hover kb-item ${catClass(doc)}" data-id="${doc.id}">
     <div class="kb-item-main">
       <div class="kb-item-title">${escapeHtml(doc.title)}${opts.snippet ? `<span class="field-hint" style="display:block;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(opts.snippet)}</span>` : ''}</div>
       <div class="kb-item-summary">${escapeHtml(cardSummary(doc))}</div>
-      <div class="kb-item-meta">${escapeHtml(meta)}${confText(doc.confidence)}${evidText(doc)}</div>
+      <div class="kb-item-meta">${escapeHtml(meta)}${trustBadges(doc)}</div>
     </div>
     <div class="kb-item-right"><span class="kb-arrow">›</span></div>
   </div>`;
@@ -467,6 +494,30 @@ function evidText(doc) {
   if (!e) return '';
   const label = EV_TEXT[e] || e;
   return `<span class="kb-conf ${EV_CLS[e] || 'conf-mid'}">${label}</span>`;
+}
+
+// 318-F：证据/审核状态（通俗中文；与 confidence/reliability 不同轴）
+function evidenceStatusText(doc) {
+  const arr = doc.evidenceStatus;
+  if (!Array.isArray(arr) || !arr.length) return '';
+  return arr.map(s => `<span class="kb-conf conf-mid">${escapeHtml(EVIDENCE_PLAIN[s] || s)}</span>`).join('');
+}
+// 318-I：使用限制徽章（仅 allowedUse=reference_only 的三张参考卡会显示；案例详情由 caseView 渲染，不经过这里）
+function usageBadge(doc) {
+  if (doc.allowedUse === 'reference_only') {
+    return `<span class="kb-conf conf-mid">${escapeHtml('仅供工程参考，不直接用于计算')}</span>`;
+  }
+  return '';
+}
+
+// 318-F：同一张卡只给一个“可信度”主徽章（confidence 优先；无则 reliability；再无则 evidence）。
+// 旧卡 confidence 与 reliability 一一对应（缺陷 high→A/medium-high→B/medium→C，规则全 A），不再重复展示两枚。
+function trustBadges(doc) {
+  let core = '';
+  if (doc.confidence) core = confText(doc.confidence);
+  else if (doc.reliability) core = relText(doc);
+  else if (doc.evidence) core = evidText(doc);
+  return core + evidenceStatusText(doc) + usageBadge(doc);
 }
 
 // 优先级原因等级徽章（A 最优先检查）

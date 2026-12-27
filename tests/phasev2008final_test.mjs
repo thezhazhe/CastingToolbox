@@ -77,8 +77,11 @@ export const tests = [
       const user = riserReport({ mcHotUser: 20 });
       assert(/用户确认/.test(user.txt), '用户改过值 → 来源应为用户确认');
       assert(!/STL 自动检测/.test(user.txt), '用户确认的 Mc 不得再标成 STL 自动检测');
-      const wall = riserReport({ hsStatus: 'NO_HOTSPOT', hs: [] });
-      assert(/壁厚\/结构参考值/.test(wall.txt), `无热结走壁厚参考值，实际：${wall.txt.slice(0, 100)}`);
+      const wall = riserReport({ hsStatus: 'none', hs: [] });   // 手动模式兼容路径
+      assert(/壁厚\/结构参考值/.test(wall.txt), `none 走壁厚参考值，实际：${wall.txt.slice(0, 100)}`);
+      const noHot = riserReport({ hsStatus: 'NO_HOTSPOT', hs: [] });   // 299：无人工 Mc → 阻断
+      assert(/未识别到可靠热节/.test(noHot.txt) && /人工填写/.test(noHot.txt),
+        `NO_HOTSPOT 报告应说明人工填写/阻断，实际：${noHot.txt.slice(0, 120)}`);
     },
   },
   {
@@ -92,8 +95,14 @@ export const tests = [
       // PHASE V2.0-22（138.txt §3.5/§四.1）：原锚点「体积校核」列已随"旧体积模型不再是设计判据"移除
       //   （末列改为「目标模数 Mr_target」+「旧体积参考」）。锚点改用多热结表的「Mc 来源」列头 ——
       //   它只出现在多热结表，故切片后仍只覆盖逐热结行（单热结表在它之前，不会污染判定）。
-      const seg = txt.slice(txt.indexOf('Mc 来源'));
-      assert(seg.length > 0 && txt.indexOf('Mc 来源') >= 0, '多热结表应有「Mc 来源」列（切片锚点）');
+      /* 任务344：多热结结果现在必然附带逐热节补缩校核块（含未填状态），
+         因此切片限定到多热结表本身（从「Mc 来源」到其后首个 </table>），
+         避免把下方逐热节补缩校核块误判为旧体积列。 */
+      const segStart = txt.indexOf('Mc 来源');
+      assert(segStart >= 0, '多热结表应有「Mc 来源」列（切片锚点）');
+      const segEnd = txt.indexOf('热节 H', segStart);   // txt 已去标签；下一段逐热节校核标题为「热节 Hx · …」
+      const seg = txt.slice(segStart, segEnd > segStart ? segEnd : undefined);
+      assert(seg.length > 0, '多热结表切片非空');
       assert(/用户确认/.test(seg) && /未经确认/.test(seg),
         `混合场景必须同时出现"用户确认"与"未经确认"，实际：${seg.slice(0, 160)}`);
       // S5-01：旧体积参考列已移除；末列保留设计依据「目标模数 Mr_target」，不得再是旧判定。

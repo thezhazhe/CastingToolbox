@@ -24,6 +24,7 @@ const MIME = {
   '.svg':  'image/svg+xml',
   '.ico':  'image/x-icon',
   '.stl':  'application/octet-stream',
+  '.wasm': 'application/wasm',
 };
 
 const server = http.createServer((req, res) => {
@@ -39,9 +40,13 @@ const server = http.createServer((req, res) => {
         res.writeHead(404); return res.end('Not found: ' + urlPath);
       }
       const ext = path.extname(filePath).toLowerCase();
+      // 任务 360：/vendor/occt-wasm/ 不再设 1 年 immutable 缓存——用户（LGPL）可以替换
+      // 本目录下的 occt-wasm.wasm 为自行构建的版本；no-store 保证替换后刷新即加载新文件，
+      // 不会被浏览器旧缓存挡住（EXE 内置服务器同样 no-store；GitHub Pages 由平台控制缓存）。
+      const cacheControl = 'no-cache, no-store, must-revalidate';
       res.writeHead(200, {
         'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Cache-Control': cacheControl,
       });
       res.end(data);
     });
@@ -80,6 +85,7 @@ process.on('SIGINT', () => { cleanup(); process.exit(0); });
 process.on('SIGTERM', () => { cleanup(); process.exit(0); });
 
 function openBrowser(port) {
+  if (process.env.CT_NO_OPEN) return;   // 自动化测试用：不弹默认浏览器（任务 359）
   try { exec('start "" "http://localhost:' + port + '/"', () => {}); } catch (_) {}
 }
 

@@ -1,0 +1,134 @@
+# Third-Party Notices
+
+Casting Toolbox's own source code is MIT-licensed (see `LICENSE`). This file
+records the third-party components that are distributed with the product, their
+licence terms, and where the corresponding source, build notes and replacement
+instructions are. It is a provenance record and **not a legal opinion**.
+A readable in-app copy is available as `third-party-notices.html`; the status
+table is `THIRD_PARTY_MANIFEST.md`. Professional legal review of the licence
+terms (in particular the scope of the OCCT exception and the LGPL obligations)
+is still pending (待专业法律确认).
+
+## 1. Optional STEP/STP import (`vendor/occt-wasm/`)
+
+### occt-wasm 5.24.1
+
+- Upstream: https://github.com/andymai/occt-wasm
+- Release tag: `v5.24.1` = `12d2e808c2465d3b39cdee1f8f49774cc8c0f0e3` (2026-12-02)
+- OCCT source commit (pinned submodule): `a9620f61e167ebaef90a15d61d25ebe00a6a8720`
+  (fork `https://github.com/andymai/OCCT`; the same commit and tree
+  `0dbdc4b77f916f7d4d4de4297e96dc6207f60e12` are also in upstream
+  `https://github.com/Open-Cascade-SAS/OCCT`)
+- Distribution location: `vendor/occt-wasm/`
+- Licence expression: `(MIT OR Apache-2.0) AND LGPL-2.1-only WITH OCCT-exception-1.0`
+- Upstream README distinguishes the TypeScript wrapper/build tooling
+  (`MIT OR Apache-2.0`) from the compiled WASM output
+  (`LGPL-2.1-only WITH OCCT-exception-1.0`).
+- **Provenance (verified 2026-12-27):** all 15 upstream files shipped in
+  `vendor/occt-wasm/` are byte-identical to the npm package
+  `occt-wasm@5.24.1` (`https://registry.npmjs.org/occt-wasm/-/occt-wasm-5.24.1.tgz`,
+  integrity `sha512-1i0waZSlsYxZQbUwjkRJfz/TWmBWmRX4RG2SHpttpRRmVGOh/T6bE7HCcQGHU9PKPBzUaeE/c2tMtq11Vbe+9g==`):
+  - Runtime files (from `dist/`): `index.js`, `types.js`, `xcaf-document.js`,
+    `svg.js`, `png.js`, `views.js`, `font5x7.js`, `occt-wasm.js`, `occt-wasm.wasm`
+  - Licence/provenance files: `LICENSE-MIT`, `LICENSE-APACHE`,
+    `LICENSE_LGPL_21.txt`, `OCCT_LGPL_EXCEPTION.txt`, `LICENSE_RAPIDJSON.txt`,
+    `SOURCE.txt`
+  - `vendor/occt-wasm/NOTICE.md` is a local provenance note (not from the npm package).
+- **Corresponding source (this repository):**
+  `third_party/occt-wasm/occt-wasm-v5.24.1-12d2e808c2465d3b39cdee1f8f49774cc8c0f0e3.tar.gz`
+  (5,564,064 B, SHA-256 `eaba4c02e9c17171c380c062b75aae42409a971bb605e0023cf64df2cac8f96e`;
+  GitHub archive of tag `v5.24.1`; its `occt/` submodule directory is empty).
+  See `third_party/occt-wasm/README.md` and `SHA256SUMS.txt`.
+- **Build instructions:** `docs/THIRD_PARTY/OCCT_WASM_BUILD.md`.
+  **Replacement instructions:** `docs/THIRD_PARTY/OCCT_WASM_REPLACE.md`.
+
+### Open CASCADE Technology (OCCT) 8.0
+
+The compiled WASM contains Open CASCADE Technology (built from OCCT commit
+`a9620f61…`, an upstream OCCT commit; the binary self-reports "Open CASCADE
+Technology 8.0"). OCCT is provided under LGPL-2.1-only WITH the OCCT exception
+1.0. Source-file copyright notices (e.g. `Copyright (c) … OPEN CASCADE SAS`)
+are kept intact in the archived source.
+
+> This software uses facilities provided by the Open CASCADE Technology software.
+
+- Licence texts (verbatim, unmodified): `vendor/occt-wasm/LICENSE_LGPL_21.txt`
+  (26,434 B, SHA-256 `e237fa56668030e9…`) and
+  `vendor/occt-wasm/OCCT_LGPL_EXCEPTION.txt` (663 B, SHA-256 `04580a884ea6cea2…`);
+  identical copies in `third_party/occt/`.
+- **Corresponding source (this repository):**
+  `third_party/occt/occt-8.0-a9620f61e167ebaef90a15d61d25ebe00a6a8720.tar.gz`
+  (45,204,102 B（43.1 MiB）, 35,453 files, SHA-256 `f53aa11f2cc6d2c8803ddbe431fc15869121c8653ac3eb6568dc81e71ba62365`),
+  the GitHub source archive at the pinned commit (self-contained: the tree has
+  no git submodules). Description and verification: `third_party/occt/README.md`,
+  `third_party/occt/SHA256SUMS.txt`.
+- The large OCCT source archive is **not** embedded in the Windows runtime ZIP
+  (to avoid unused size); the ZIP ships `third_party/occt/README.md`, the two
+  licence texts and `SHA256SUMS.txt`, and the repository/Pages copy hosts the
+  archive itself. The web app's About page and the first-successful-STEP notice
+  link to these locations.
+- The OCCT exception 1.0 is a linking exception for object code that
+  incorporates OCCT headers; whether and how it applies to the WASM build is a
+  question for legal counsel — this notice is not a legal conclusion.
+
+### RapidJSON 1.1.0
+
+RapidJSON 1.1.0 headers are included in the OCCT/WASM build (fetched and
+patched for a const-member assignment bug by the upstream build script
+`scripts/fetch-rapidjson.sh`). It is distributed under the MIT License; the
+text is in `vendor/occt-wasm/LICENSE_RAPIDJSON.txt`. The upstream tarball and
+the exact patch (diff) are archived under `third_party/rapidjson/` (SHA-256 in
+`third_party/rapidjson/SHA256SUMS.txt`); copyright lines are retained in the
+source.
+
+### Emscripten-generated glue
+
+`vendor/occt-wasm/occt-wasm.js` is generated by Emscripten (upstream builder
+image `emscripten/emsdk:5.0.3`). The Emscripten licence text is shipped as
+`vendor/LICENSES/EMSCRIPTEN-LICENSE.txt` (from the emsdk 5.0.3 Emscripten tree,
+SHA-256 `620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86`).
+
+## 2. Existing rendering dependencies (`vendor/`)
+
+These libraries were already shipped before the STEP/STP import was added.
+Their files are unmodified copies of the official npm packages (verified
+byte-identical on 2026-12-27):
+
+| Component | Version | Shipped files | Licence | Licence text in package |
+|---|---|---|---|---|
+| three.js | r160 (0.160.0) | `vendor/three.module.js` (`SHA-256 76dea815…`) | MIT | `vendor/LICENSES/THREE-LICENSE.txt` (also the file header carries `@license … SPDX-License-Identifier: MIT`) |
+| OrbitControls | r160 (three.js examples) | `vendor/controls/OrbitControls.js` (`5a44a9e8…`) | MIT (three.js) | `vendor/LICENSES/THREE-LICENSE.txt` |
+| STLLoader | r160 (three.js examples) | `vendor/loaders/STLLoader.js` (`896d006a…`) | MIT (three.js) | `vendor/LICENSES/THREE-LICENSE.txt` |
+| three-mesh-bvh | 0.9.13 | `vendor/mesh-bvh.module.js` (`c300ab68…`, byte-identical to npm `three-mesh-bvh@0.9.13` `build/index.module.js`) | MIT | `vendor/LICENSES/THREE-MESH-BVH-LICENSE.txt` |
+
+## 3. Windows EXE runtime
+
+`CastingToolbox.exe` is a Node.js Single Executable Application (SEA): the
+Node.js runtime is embedded in the EXE. The release build uses Node.js
+**v24.18.0**. Node.js is MIT-licensed and its `LICENSE` file includes the
+licences of its bundled dependencies; the text is shipped as
+`vendor/LICENSES/NODE-LICENSE.txt` and is included in the Windows package.
+The root `CastingToolbox.exe` currently in the working tree is an old v1.1.0
+build, not a V2.3 release artifact.
+
+## 4. Source availability, rebuild and replacement
+
+- OCCT corresponding source: `third_party/occt/` (archive + SHA-256 + upstream
+  commit). occt-wasm source: `third_party/occt-wasm/`. RapidJSON source and
+  patch: `third_party/rapidjson/`.
+- Build from source: `docs/THIRD_PARTY/OCCT_WASM_BUILD.md`.
+- **Replacing the OCCT WASM with your own build:**
+  `docs/THIRD_PARTY/OCCT_WASM_REPLACE.md`. The app loads
+  `vendor/occt-wasm/occt-wasm.wasm` as a separate file over HTTP (the Windows
+  EXE does not embed the WASM); there is no hash/signature/version check, and
+  the local servers (`serve.js`, EXE) send `no-store` — replace the file and
+  reload. Minimal self-check: `node scripts/verify_occt_wasm.mjs [wasm]`.
+- This file and the accompanying `THIRD_PARTY_MANIFEST.md` are provenance and
+  technical-compliance records (statuses: 已落实 / 不适用 / 尚缺技术处理), not
+  a legal opinion; professional legal review remains pending
+  (待专业法律确认).
+
+## 5. Build tools (not distributed)
+
+`postject`, `rcedit`, `Compress-Archive` and `python` (icon generation) are
+build-time tools only and are not included in the product.

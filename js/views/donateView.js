@@ -4,6 +4,9 @@
 // 二维码放大复用全局 qrLightbox（data-open-lightbox 委托绑定于 app.js）
 // 支持者数据来自 data/supporters.js——加人只改那个文件，本视图不动。
 // PHASE 72：文案走 i18n（中英）——纯展示页无表单状态，切语言直接重渲染
+// 任务351：支付宝 / 微信支付双入口并列；微信二维码预留 assets/wechat_qr.png。
+// 任务352：微信收款码原图已正式接入 assets/wechat_qr.png（与支付宝同路径方式直接引用），
+//   正常状态直接显示真实二维码；仅当图片加载失败时降级为提示占位（不显示破损图标）。
 // ============================================================
 import { t } from '../i18n/index.js';
 import { markRelocalizable } from '../i18n/viewState.js';
@@ -25,6 +28,23 @@ function personHtml(p) {
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/** 微信收款码资源路径（与支付宝同目录；替换图片只需覆盖此文件，无需改代码） */
+export const WECHAT_QR_SRC = 'assets/wechat_qr.png';
+
+/** 微信二维码正常直接显示；仅在图片加载失败时隐藏 img 并显示降级提示，避免破损图标 */
+function bindWechatQr(container) {
+  const img = container.querySelector('img[data-qr="wechat"]');
+  const ph = container.querySelector('[data-qr-placeholder]');
+  if (!img || !ph) return;
+  const showImg = () => {
+    if (img.naturalWidth > 0) { img.hidden = false; ph.hidden = true; }
+  };
+  const showPlaceholder = () => { img.hidden = true; ph.hidden = false; };
+  img.addEventListener('load', showImg);
+  img.addEventListener('error', showPlaceholder);
+  if (img.complete) { if (img.naturalWidth > 0) showImg(); else showPlaceholder(); }
+}
+
 export function render(container) {
   markRelocalizable();   // PHASE 72：纯展示页，无表单状态 → 切语言直接重渲染
   const people = Array.isArray(SUPPORTERS) ? SUPPORTERS.filter((p) => p && p.name) : [];
@@ -42,18 +62,36 @@ export function render(container) {
     </div>
 
     <div class="donate-page">
-      <p class="sr-lead">${t('Casting Toolbox 是一个面向铸造工程师的免费工具，目前持续开发和完善中。如果你认可这个项目，欢迎通过支付宝支持项目继续开发。')}</p>
+      <p class="sr-lead">${t('Casting Toolbox 是一个面向铸造工程师的免费工具。如果这个工具对你的工作有所帮助，欢迎自愿支持项目持续维护与改进；支持完全自愿，不影响任何功能使用。')}</p>
 
       <div class="sr-grid">
-        <!-- 左列：① 支持方式（二维码为页面主操作，给固定窄栏） -->
+        <!-- 左列：① 支持方式（支付宝 / 微信支付并列，两个二维码显示区域尺寸一致） -->
         <div class="card section-card sr-card sr-card-qr">
-          <div class="section-card-title">${t('💚 支持方式')}</div>
-          <div class="donate-scan" style="margin-top:0">
-            <img class="donate-qr" src="assets/alipay_qr.png" alt="${t('支付宝收款码')}" data-open-lightbox>
-            <div class="donate-tip">${t('👆 点击二维码可放大 · 金额随意')}</div>
+          <div class="section-card-title">${t('💚 支持 Casting Toolbox')}</div>
+          <div class="donate-scan sr-qr-grid">
+            <div class="sr-qr-entry" data-qr-entry="alipay">
+              <div class="sr-qr-title">${t('支付宝')}</div>
+              <div class="sr-qr-frame">
+                <img class="donate-qr" data-qr="alipay" src="assets/alipay_qr.png" alt="${t('支付宝收款码')}" data-open-lightbox>
+              </div>
+              <div class="donate-tip">${t('支付宝扫码支持，金额随意，量力而行。')}</div>
+            </div>
+            <div class="sr-qr-entry" data-qr-entry="wechat">
+              <div class="sr-qr-title">${t('微信支付')}</div>
+              <div class="sr-qr-frame">
+                <img class="donate-qr" data-qr="wechat" src="assets/wechat_qr.png" data-qr-src="${WECHAT_QR_SRC}" alt="${t('微信收款码')}" data-open-lightbox>
+                <div class="qr-placeholder" data-qr-placeholder role="img" aria-label="${t('微信收款码暂时无法加载')}" hidden>
+                  <div class="qr-placeholder-mark" aria-hidden="true">▦</div>
+                  <div class="qr-placeholder-title">${t('微信收款码暂时无法加载')}</div>
+                  <div class="qr-placeholder-sub">${t('请检查网络或稍后重试；也可使用支付宝支持。')}</div>
+                </div>
+              </div>
+              <div class="donate-tip">${t('微信扫码支持，金额随意，量力而行。')}</div>
+            </div>
           </div>
+          <div class="donate-tip sr-qr-zoom-tip">${t('👆 点击二维码可放大 · 金额随意')}</div>
           <ul class="sr-list">
-            <li>${t('支付宝扫码支持，金额随意，量力而行。')}</li>
+            <li>${t('自愿支持，金额随意，不影响任何功能使用。')}</li>
             <li>${t('可以在转账备注中填写希望展示的信息。')}</li>
           </ul>
           <div class="donate-author">${t('作者：感谢每一天的生活 · 联系：320451242@QQ.COM · THEZHAZHE@gmail.com · QQ 群：1106396422')}</div>
@@ -84,4 +122,5 @@ export function render(container) {
       </div>
     </div>
   `;
+  bindWechatQr(container);
 }

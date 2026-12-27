@@ -77,7 +77,7 @@ try {
 
   /* 146 §三：参数窗口的开关 / 设值 / 保存（全脚本共用） */
   const applyParam = async (path, val) => {
-    await evalJs(`document.querySelector('#dc_paramsBtn')?.click()`); await wait(350);
+    await openField(path);
     const ok = await evalJs(`(() => { const el = document.querySelector('[data-pf="${path}"]'); if (!el) return false;
       const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
       Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(String(val))});
@@ -110,11 +110,11 @@ try {
   /* 146 §3：选材料是**参数窗口 A 模块**里的必填项，改完必须点「保存并重新分析」才落盘
      （145 那版直接写 #dc_m_family 的路径已不存在）。 */
   await applyParam('material.family', '球铁');
-  /* 145：Mc 输入框已随参数窗口移除 ⇒ 不再手工设定 Mc；直接读**适配器实际使用的那个 Mc**
-     （有热结 → process.mcHotspot；无 → process.wallHot），下面用它去问引擎，保证 UI 与引擎同源。 */
+  /* 299：cube50 是 NO_HOTSPOT，自动 Mc 已停用；本脚本测的是形状/映射链路，
+     因此显式填一个人工 Mc 后再分析。读取 UI 实际采用的 Mc（无热点时也以 mcHotspot 为准）。 */
+  await applyParam('process.mcHotspot', 20);
   const uiMc = await evalJs(`(async () => { const p = await import('/js/model/CastingProject.js');
-    const items = p.getV('hotspots.items') || [];
-    return items.length ? p.getV('process.mcHotspot') : p.getV('process.wallHot'); })()`);
+    return p.getV('process.mcHotspot') || p.getV('process.wallHot'); })()`);
   await evalJs(`document.querySelector('#dc_run').click()`);
   await poll(`document.querySelector('#dc_stateChip')?.textContent.includes('一致') ? 1 : 0`, 60000);
   await wait(600);

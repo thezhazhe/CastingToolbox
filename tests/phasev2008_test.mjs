@@ -123,8 +123,10 @@ export const tests = [
       assert(calc().mcSrc === SRC.STL_GEOMETRY_ANALYSIS, '自动分支 mcSrc 应为 STL_GEOMETRY_ANALYSIS');
       setup({ mcHotUser: 10 });                    // 用户改 Mc 输入框 → 用户
       assert(calc().mcSrc === SRC.USER_OVERRIDE, '用户改 Mc 输入框 → USER_OVERRIDE');
-      setup({ hsStatus: 'NO_HOTSPOT', hs: [] });   // 无热结 → 壁厚兜底
-      assert(calc().mcSrc === SRC.DERIVED, '无热结走 wallHot → DERIVED');
+      setup({ hsStatus: 'none', hs: [] });         // 手动模式（无 STL 状态）→ wallHot 兼容路径
+      assert(calc().mcSrc === SRC.DERIVED, 'none 状态走 wallHot → DERIVED');
+      setup({ hsStatus: 'NO_HOTSPOT', hs: [] });   // 299：NO_HOTSPOT 无人工 Mc → 阻断
+      assert(calc().blocked === true && calc().reason === 'no_hotspot', 'NO_HOTSPOT 无人工 Mc 应阻断');
       setup({ pick: [{ id: 1, mc: 14 }] });        // 勾选未改值 → 仍是自动
       assert(calc().mcSrc === SRC.STL_GEOMETRY_ANALYSIS,
         '勾选但未改值，Mc 仍是检出值 → 必须仍标为自动（旧实现会显示成"用户输入"）');
